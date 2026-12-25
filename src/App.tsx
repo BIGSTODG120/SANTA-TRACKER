@@ -1,30 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ROUTE } from './data/cities';
-import { findCityByQuery, getOverview, headlineFor } from './lib/tracker';
+import type { City, RouteId } from './data/cities';
+import { ROUTES } from './data/cities';
+import {
+  getCityState,
+  getOverview,
+  headlineFor,
+  placeName,
+  statusLabel,
+} from './lib/tracker';
+import { globalRoute, loadCityIndex, type CityIndex } from './lib/cityIndex';
+import {
+  createShow,
+  jumpToShow,
+  showCityId,
+  stepShow,
+  type ShowEvent,
+  type ShowState,
+} from './lib/show';
 import {
   WISH_MAX_ITEMS,
-  loadPinned,
   loadWishes,
   makeId,
-  savePinned,
+  sanitizeWishes,
   saveWishes,
   type Wish,
 } from './lib/storage';
-import { playBells } from './lib/sound';
-import { formatPreviewUtc } from './lib/format';
+import { playBells, startMusic, stopMusic, unlockAudio } from './lib/sound';
+import { formatClock, formatLocalDay } from './lib/format';
 import TopBar from './components/TopBar';
-import Hero from './components/Hero';
-import StatusPanel from './components/StatusPanel';
-import TrackerMap from './components/TrackerMap';
-import CityCard from './components/CityCard';
-import AddCity from './components/AddCity';
+import HeroStage from './components/HeroStage';
+import ShowDeck from './components/ShowDeck';
+import CitySearch from './components/CitySearch';
 import CityList from './components/CityList';
+import CityCard from './components/CityCard';
+import Reveal from './components/Reveal';
 import WishList from './components/WishList';
-import HowItWorks from './components/HowItWorks';
-import Footer from './components/Footer';
+import type { GlobeDrop } from './three/Globe';
 
-const CHEER_START = 25;
-const ALL_IDS = ROUTE.map((city) => city.id);
+const TICK_MS = 120;
+const PRESENTS_KEY = 'santa-tracker:presents:v1';
+const FOR_KEY = 'santa-tracker:for:v1';
+const DROP_FX_MS = 1700;
+const SNOW_MS = 4200;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -32,113 +49,374 @@ function prefersReducedMotion(): boolean {
     : false;
 }
 
+function canUseWebGL(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function dayKey(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function loadPresentCount(): number {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PRESENTS_KEY) ?? 'null') as unknown;
+    if (!raw || typeof raw !== 'object') return 0;
+    const record = raw as { day?: unknown; count?: unknown };
+    if (record.day !== dayKey(new Date())) return 0;
+    if (typeof record.count !== 'number' || !Number.isFinite(record.count)) return 0;
+    return Math.min(99_999_999, Math.max(0, Math.floor(record.count)));
+  } catch {
+    return 0;
+  }
+}
+
+function savePresentCount(count: number): void {
+  try {
+    window.localStorage.setItem(PRESENTS_KEY, JSON.stringify({ day: dayKey(new Date()), count }));
+  } catch {
+    // The counter still climbs for this visit.
+  }
+}
+
+function cleanName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code !== 127) out += ch;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, 20);
+}
+
+function loadForName(): string {
+  try {
+    return cleanName(window.localStorage.getItem(FOR_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+function saveForName(name: string): void {
+  try {
+    window.localStorage.setItem(FOR_KEY, name);
+  } catch {
+    // Optional storage. The name still works for this visit.
+  }
+}
+
 export default function App() {
   const [realNow, setRealNow] = useState<number>(() => Date.now());
-  const [previewMs, setPreviewMs] = useState<number | null>(null);
+  const [routeId, setRouteId] = useState<RouteId>('world');
+  const [index, setIndex] = useState<CityIndex | null>(null);
+  const [floatIndexFailed, setFloatIndexFailed] = useState(false);
+  const [extras, setExtras] = useState<City[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pinned, setPinned] = useState<string[]>(() => loadPinned(ALL_IDS));
   const [wishes, setWishes] = useState<Wish[]>(() => loadWishes());
-  const [soundOn, setSoundOn] = useState(false);
-  const [gifts, setGifts] = useState(0);
-  const [giftedIds, setGiftedIds] = useState<string[]>([]);
-  const [cheer, setCheer] = useState(CHEER_START);
-  const [bursts, setBursts] = useState<Array<{ key: number; cityId: string }>>([]);
-  const burstKey = useRef(0);
+  const [presentCount, setPresentCount] = useState<number>(() => loadPresentCount());
+  const [gifts, setGifts] = useState<Record<string, number>>({});
+  const [drops, setDrops] = useState<GlobeDrop[]>([]);
+  const [forName, setForName] = useState<string>(() => loadForName());
+  const [forBanner, setForBanner] = useState<{ key: number; name: string } | null>(null);
+
+  const [reduced, setReduced] = useState(prefersReducedMotion);
+  const [webgl] = useState(canUseWebGL);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [playing, setPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const [chase, setChase] = useState(true);
+  const [resetSignal, setResetSignal] = useState(0);
+  const [snowHard, setSnowHard] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+
+  // Refs the show tick reads without restarting the interval.
+  const showLiveRef = useRef<ShowState>(createShow([]));
+  const presentRef = useRef(presentCount);
+  const forNameRef = useRef(forName);
+  const soundOnRef = useRef(soundOn);
+  const cityNameRef = useRef<Map<string, string>>(new Map());
+  const dropKeyRef = useRef(0);
+  const bannerKeyRef = useRef(0);
+  const bannerTimer = useRef<number | null>(null);
+  const snowTimer = useRef<number | null>(null);
+  const lastTickRef = useRef(0);
+
+  const use3D = webgl && !reduced;
 
   useEffect(() => {
     const id = window.setInterval(() => setRealNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  const nowMs = previewMs ?? realNow;
-  const overview = useMemo(() => getOverview(new Date(nowMs), ROUTE), [nowMs]);
-  const headline = useMemo(() => headlineFor(overview), [overview]);
-  const selectedState = useMemo(
-    () => overview.states.find((state) => state.city.id === selectedId) ?? null,
-    [overview, selectedId],
+  useEffect(() => {
+    let alive = true;
+    loadCityIndex()
+      .then((loaded) => {
+        if (alive) setIndex(loaded);
+      })
+      .catch(() => {
+        if (alive) setFloatIndexFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setReduced(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // The first tap or key press lets the browser start audio. Until then everything stays quiet.
+  useEffect(() => {
+    const wake = () => {
+      unlockAudio();
+      if (soundOnRef.current) startMusic(true);
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+    };
+    window.addEventListener('pointerdown', wake);
+    window.addEventListener('keydown', wake);
+    return () => {
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+      stopMusic();
+    };
+  }, []);
+
+  const baseCities = useMemo<readonly City[]>(() => {
+    if (routeId === 'global') return index ? globalRoute(index).cities : [];
+    return ROUTES[routeId].cities;
+  }, [routeId, index]);
+
+  const cities = useMemo<readonly City[]>(() => {
+    const known = new Set(baseCities.map((city) => city.id));
+    const extraList = extras.filter((city) => !known.has(city.id));
+    if (extraList.length === 0) return baseCities;
+    return [...baseCities, ...extraList];
+  }, [baseCities, extras]);
+
+  const [show, setShow] = useState<ShowState>(() => createShow(ROUTES.world.cities.map((city) => city.id)));
+
+  const activeShow = useMemo<ShowState>(() => {
+    const ids = cities.map((city) => city.id);
+    if (show.order.length === ids.length && show.order.every((id, i) => id === ids[i])) return show;
+    return createShow(ids, 0);
+  }, [show, cities]);
+
+  // Simple name lookup for the hot path.
+  const nameMap = useMemo(() => new Map(cities.map((city) => [city.id, city.name])), [cities]);
+  useEffect(() => {
+    cityNameRef.current = nameMap;
+  }, [nameMap]);
+  useEffect(() => {
+    showLiveRef.current = activeShow;
+  }, [activeShow]);
+  useEffect(() => {
+    presentRef.current = presentCount;
+  }, [presentCount]);
+  useEffect(() => {
+    forNameRef.current = forName;
+  }, [forName]);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
+
+  const applyDrop = useCallback((cityId: string) => {
+    const nextCount = presentRef.current + 1;
+    presentRef.current = nextCount;
+    setPresentCount(nextCount);
+    savePresentCount(nextCount);
+    setGifts((prev) => ({ ...prev, [cityId]: (prev[cityId] ?? 0) + 1 }));
+    dropKeyRef.current += 1;
+    const key = dropKeyRef.current;
+    setDrops((prev) => [...prev.slice(-11), { key, cityId }]);
+    window.setTimeout(() => {
+      setDrops((prev) => prev.filter((drop) => drop.key !== key));
+    }, DROP_FX_MS);
+    const name = forNameRef.current.trim();
+    if (name) {
+      bannerKeyRef.current += 1;
+      setForBanner({ key: bannerKeyRef.current, name });
+      if (bannerTimer.current !== null) window.clearTimeout(bannerTimer.current);
+      bannerTimer.current = window.setTimeout(() => setForBanner(null), DROP_FX_MS);
+    }
+    playBells('gift', soundOnRef.current);
+  }, []);
+
+  const applyEvents = useCallback(
+    (events: ShowEvent[]) => {
+      for (const event of events) {
+        if (event.type === 'drop') applyDrop(event.cityId);
+        if (event.type === 'arrive') playBells('select', soundOnRef.current);
+      }
+    },
+    [applyDrop],
   );
 
-  const bumpCheer = useCallback((amount: number) => {
-    setCheer((value) => Math.min(100, Math.max(0, value + amount)));
-  }, []);
+  // The show clock: steps the state machine while playing. Pauses in a hidden tab.
+  useEffect(() => {
+    if (!playing) return;
+    lastTickRef.current = performance.now();
+    const id = window.setInterval(() => {
+      if (document.hidden) {
+        lastTickRef.current = performance.now();
+        return;
+      }
+      const now = performance.now();
+      const dt = now - lastTickRef.current;
+      lastTickRef.current = now;
+      const step = stepShow(showLiveRef.current, dt);
+      if (step.events.length > 0 || step.state.elapsed !== showLiveRef.current.elapsed) {
+        showLiveRef.current = step.state;
+        setShow(step.state);
+      }
+      if (step.events.length > 0) applyEvents(step.events);
+    }, TICK_MS);
+    return () => window.clearInterval(id);
+  }, [playing, applyEvents]);
+
+  // Escape closes the city card.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedId]);
+
+  const ready = cities.length > 0;
+  const overview = useMemo(() => (ready ? getOverview(new Date(realNow), cities) : null), [ready, realNow, cities]);
+  const headline = overview ? headlineFor(overview) : '';
+  const inSeason = overview?.season.inSeason ?? false;
+  const selectedCity = useMemo(
+    () => (selectedId ? cities.find((city) => city.id === selectedId) ?? null : null),
+    [selectedId, cities],
+  );
+  const selectedState = useMemo(
+    () => (overview && selectedCity ? overview.states.find((state) => state.city.id === selectedCity.id) ?? null : null),
+    [overview, selectedCity],
+  );
+  const cityById = useMemo(() => new Map(cities.map((city) => [city.id, city])), [cities]);
+  const currentCityId = showCityId(activeShow);
+  const currentCity = (currentCityId ? cityById.get(currentCityId) : null) ?? cities[0] ?? null;
 
   const selectCity = useCallback(
     (id: string) => {
+      if (!cityById.has(id)) return;
       setSelectedId(id);
-      bumpCheer(2);
+      setShow(jumpToShow(showLiveRef.current, id));
+      showLiveRef.current = jumpToShow(showLiveRef.current, id);
       playBells('select', soundOn);
     },
-    [bumpCheer, soundOn],
+    [cityById, soundOn],
   );
 
-  const deliverGift = useCallback(
-    (id: string) => {
-      setGifts((value) => value + 1);
-      setGiftedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-      bumpCheer(6);
-      playBells('gift', soundOn);
-      burstKey.current += 1;
-      const key = burstKey.current;
-      setBursts((prev) => [...prev, { key, cityId: id }]);
-      window.setTimeout(() => {
-        setBursts((prev) => prev.filter((burst) => burst.key !== key));
-      }, 1100);
-    },
-    [bumpCheer, soundOn],
-  );
-
-  const togglePin = useCallback(
-    (id: string) => {
-      const has = pinned.includes(id);
-      const next = has ? pinned.filter((item) => item !== id) : [...pinned, id];
-      setPinned(next);
-      savePinned(next);
-      bumpCheer(has ? -4 : 8);
-      playBells('toggle', soundOn);
-    },
-    [pinned, bumpCheer, soundOn],
-  );
-
-  const unpin = useCallback(
-    (id: string) => {
-      const next = pinned.filter((item) => item !== id);
-      setPinned(next);
-      savePinned(next);
-      bumpCheer(-4);
-    },
-    [pinned, bumpCheer],
-  );
-
-  const addCity = useCallback(
-    (query: string): { ok: boolean; message: string } => {
-      const trimmed = query.trim().replace(/\s+/g, ' ');
-      if (!trimmed) return { ok: false, message: 'Type a city name first.' };
-      const city = findCityByQuery(trimmed, ROUTE);
-      if (!city) {
-        return {
-          ok: false,
-          message: `The route covers ${ROUTE.length} cities. ${trimmed} is not on the list yet, so the tracker will not pretend to know it.`,
-        };
+  const pickCity = useCallback(
+    (city: City) => {
+      if (!cityById.has(city.id)) {
+        setExtras((prev) => (prev.some((item) => item.id === city.id) ? prev : [...prev, city]));
+        const nextOrder = [...cities.map((item) => item.id), city.id];
+        const jumped = jumpToShow(createShow(nextOrder), city.id);
+        setShow(jumped);
+        showLiveRef.current = jumped;
+      } else {
+        const jumped = jumpToShow(showLiveRef.current, city.id);
+        setShow(jumped);
+        showLiveRef.current = jumped;
       }
-      if (pinned.includes(city.id)) {
-        setSelectedId(city.id);
-        return { ok: true, message: `${city.name} is already in your stops.` };
-      }
-      const next = [...pinned, city.id];
-      setPinned(next);
-      savePinned(next);
       setSelectedId(city.id);
-      bumpCheer(8);
-      playBells('toggle', soundOn);
-      return { ok: true, message: `${city.name} is now in your stops. A gold star marks it on the map.` };
+      playBells('select', soundOn);
     },
-    [pinned, bumpCheer, soundOn],
+    [cityById, cities, soundOn],
   );
+
+  const switchRoute = useCallback(
+    (id: RouteId) => {
+      if (id === routeId) return;
+      setRouteId(id);
+      setSelectedId(null);
+      setChase(true);
+      setResetSignal((value) => value + 1);
+      const nextCities = id === 'global' ? (index ? globalRoute(index).cities : []) : ROUTES[id].cities;
+      const fresh = createShow(nextCities.map((city) => city.id));
+      setShow(fresh);
+      showLiveRef.current = fresh;
+      playBells('toggle', soundOn);
+    },
+    [routeId, index, soundOn],
+  );
+
+  const togglePlay = useCallback(() => {
+    setPlaying((value) => {
+      const next = !value;
+      if (!next) playBells('toggle', soundOnRef.current);
+      return next;
+    });
+  }, []);
+
+  const makeSnow = useCallback(() => {
+    setSnowHard(true);
+    if (snowTimer.current !== null) window.clearTimeout(snowTimer.current);
+    snowTimer.current = window.setTimeout(() => setSnowHard(false), SNOW_MS);
+    playBells('wish', soundOnRef.current);
+  }, []);
+
+  const changeForName = useCallback((value: string) => {
+    const clean = cleanName(value);
+    forNameRef.current = clean;
+    setForName(clean);
+    saveForName(clean);
+  }, []);
+
+  const dropHere = useCallback(() => {
+    if (currentCityId) applyDrop(currentCityId);
+  }, [applyDrop, currentCityId]);
+
+  const dropAtCity = useCallback(
+    (cityId: string) => {
+      applyDrop(cityId);
+    },
+    [applyDrop],
+  );
+
+  const toggleSound = useCallback(() => {
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
+    setSoundOn(next);
+    if (next) {
+      unlockAudio();
+      startMusic(true);
+      playBells('toggle', true);
+    } else {
+      stopMusic();
+    }
+  }, []);
+
+  const toggleChase = useCallback(() => setChase((value) => !value), []);
+  const resetView = useCallback(() => {
+    setChase(true);
+    setResetSignal((value) => value + 1);
+  }, []);
+  const handleSceneReady = useCallback(() => setSceneReady(true), []);
+  const closeCard = useCallback(() => setSelectedId(null), []);
 
   const saveWish = useCallback(
     (text: string): { ok: boolean; message: string } => {
       const trimmed = text.trim();
-      if (!trimmed) return { ok: false, message: 'Write a wish first, then save it.' };
+      if (!trimmed) return { ok: false, message: 'Write a letter first, then save it.' };
       if (wishes.length >= WISH_MAX_ITEMS) {
         return { ok: false, message: `You reached ${WISH_MAX_ITEMS} saved letters. Delete one to make room.` };
       }
@@ -146,7 +424,6 @@ export default function App() {
       const next = [wish, ...wishes];
       setWishes(next);
       const stored = saveWishes(next);
-      bumpCheer(10);
       playBells('wish', soundOn);
       return {
         ok: true,
@@ -155,7 +432,7 @@ export default function App() {
           : 'Saved for this visit. Your browser blocked local storage, so the letter clears when you reload.',
       };
     },
-    [wishes, bumpCheer, soundOn],
+    [wishes, soundOn],
   );
 
   const deleteWish = useCallback(
@@ -163,171 +440,210 @@ export default function App() {
       const next = wishes.filter((wish) => wish.id !== id);
       setWishes(next);
       saveWishes(next);
-      bumpCheer(-3);
     },
-    [wishes, bumpCheer],
+    [wishes],
   );
 
   const clearWishes = useCallback(() => {
     setWishes([]);
     saveWishes([]);
-    bumpCheer(-5);
-  }, [bumpCheer]);
+  }, []);
 
-  const toggleSound = useCallback(() => {
-    const next = !soundOn;
-    setSoundOn(next);
-    if (next) {
-      playBells('toggle', true);
-      bumpCheer(4);
-    }
-  }, [soundOn, bumpCheer]);
+  const importWishes = useCallback(
+    (text: string): { ok: boolean; message: string } => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text) as unknown;
+      } catch {
+        return { ok: false, message: 'That file is not valid JSON.' };
+      }
+      const raw: unknown[] | null = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { wishes?: unknown }).wishes)
+          ? ((parsed as { wishes: unknown[] }).wishes)
+          : null;
+      if (!raw) return { ok: false, message: 'That file is not a letters export from SANTA TRACKER.' };
+      const clean = sanitizeWishes(raw);
+      if (clean.length === 0) return { ok: false, message: 'No valid letters were found in that file.' };
+      const next = [...wishes];
+      let added = 0;
+      for (const wish of clean) {
+        if (next.length >= WISH_MAX_ITEMS) break;
+        if (next.some((item) => item.id === wish.id || item.text === wish.text)) continue;
+        next.push(wish);
+        added += 1;
+      }
+      if (added === 0) return { ok: false, message: 'Every letter in that file is already saved here.' };
+      setWishes(next);
+      saveWishes(next);
+      return { ok: true, message: `Imported ${added} ${added === 1 ? 'letter' : 'letters'} from the file.` };
+    },
+    [wishes],
+  );
 
-  const startPreview = useCallback(() => {
-    const year = overview.season.seasonYear;
-    setPreviewMs(Date.UTC(year, 11, 24, 20, 0));
-    window.requestAnimationFrame(() => {
-      document.getElementById('tracker')?.scrollIntoView({
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-        block: 'start',
-      });
-    });
-  }, [overview.season.seasonYear]);
+  if (!ready || !overview || !currentCity) {
+    return (
+      <div className="app">
+        <div className="sticky-shell">
+          <TopBar soundOn={soundOn} onToggleSound={toggleSound} />
+        </div>
+        <main id="main-content" className="section tracker-missing" data-testid="tracker-loading">
+          {routeId === 'global' && floatIndexFailed ? (
+            <>
+              <h1 className="section-title">The city list did not load</h1>
+              <p className="section-text">
+                The Top 40 route needs the city list. Check your connection and reload, or pick another
+                route.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={() => switchRoute('world')}>
+                Around the world
+              </button>
+            </>
+          ) : (
+            <>
+              <h1 className="section-title">Waking up the sleigh...</h1>
+              <p className="section-text" role="status">
+                Loading the cities.
+              </p>
+            </>
+          )}
+        </main>
+      </div>
+    );
+  }
 
-  const exitPreview = useCallback(() => setPreviewMs(null), []);
+  const nowDate = new Date(realNow);
+  const currentState = getCityState(currentCity, nowDate);
+  const clock = formatClock(nowDate, currentCity.timeZone);
+  const day = formatLocalDay(nowDate, currentCity.timeZone);
+  const spotCaption =
+    !playing && activeShow.phase !== 'drop'
+      ? `Sleigh is resting over ${placeName(currentCity)}`
+      : activeShow.phase === 'fly'
+        ? `Sleigh is flying to ${placeName(currentCity)}`
+        : `Sleigh is over ${placeName(currentCity)}`;
+  const moving = playing;
+
+  const deck = (
+    <ShowDeck
+      cityName={currentCity.name}
+      place={[currentCity.region, currentCity.country].filter(Boolean).join(' · ')}
+      localClock={clock}
+      localDay={day}
+      statusText={activeShow.phase === 'drop' ? 'Dropping presents!' : statusLabel(currentState.status, inSeason)}
+      presentCount={presentCount}
+      playing={playing}
+      onTogglePlay={togglePlay}
+      onMakeSnow={makeSnow}
+      snowHard={snowHard}
+      forName={forName}
+      onForName={changeForName}
+      onDropPresent={dropHere}
+    />
+  );
 
   return (
     <div className="app">
-      <a className="skip-link" href="#tracker">
-        Skip to the tracker
+      <a className="skip-link" href="#cities">
+        Skip to the cities
       </a>
       <div className="sticky-shell">
         <TopBar soundOn={soundOn} onToggleSound={toggleSound} />
-        {previewMs !== null && (
-          <div className="preview-banner" role="status" data-testid="preview-banner">
-            <span>
-              Preview mode: {formatPreviewUtc(previewMs)}. This is a replay, not today.
-            </span>
-            <button type="button" className="btn btn-small btn-soft" onClick={exitPreview} data-testid="banner-exit">
-              Back to real time
-            </button>
-          </div>
-        )}
       </div>
 
-      <main>
-        <Hero overview={overview} headline={headline} onStartPreview={startPreview} />
+      <main id="main-content">
+        <p className="sr-only" data-testid="show-state" aria-live="off">
+          {`${currentCityId ?? ''} ${activeShow.phase} ${activeShow.dropped}`}
+        </p>
 
-        <section id="tracker" className="section" aria-labelledby="tracker-title">
-          <div className="section-head">
-            <span className="stage-no" aria-hidden="true">
-              01
-            </span>
-            <div>
-              <h2 id="tracker-title" className="section-title">
-                Where is Santa right now?
-              </h2>
-              <p className="section-text">
-                The gold trail shows the part of the route Santa finished. The sleigh glides west
-                as Christmas morning reaches each city.
-              </p>
-            </div>
-          </div>
+        <HeroStage
+          overview={overview}
+          cities={cities}
+          routeId={routeId}
+          spotCaption={spotCaption}
+          headline={headline}
+          use3D={use3D}
+          reduced={reduced}
+          sceneReady={sceneReady}
+          selectedId={selectedId}
+          currentCityId={currentCityId}
+          phase={activeShow.phase}
+          gifts={gifts}
+          drops={drops}
+          skyCity={currentCity}
+          nowMs={realNow}
+          snowHard={snowHard}
+          forBanner={forBanner}
+          chase={chase}
+          moving={moving}
+          resetSignal={resetSignal}
+          onSelect={selectCity}
+          onDropHere={dropHere}
+          onReady={handleSceneReady}
+          onToggleChase={toggleChase}
+          onResetView={resetView}
+          onRouteChange={switchRoute}
+        >
+          {deck}
+        </HeroStage>
 
-          <div className="tracker-grid">
-            <StatusPanel
-              overview={overview}
-              gifts={gifts}
-              cheer={cheer}
-              previewMs={previewMs}
-              onPreviewStart={startPreview}
-              onPreviewChange={setPreviewMs}
-              onPreviewExit={exitPreview}
-            />
-
-            <div className="map-panel">
-              <TrackerMap
-                overview={overview}
-                selectedId={selectedId}
-                pinned={pinned}
-                onSelect={selectCity}
-                bursts={bursts}
-              />
-
-              <div className="map-legend" aria-hidden="true">
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot--delivered" /> Gifts delivered
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot--here" /> Santa is here now
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot--way" /> On the way
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot--sleigh" /> Finished trail
-                </span>
-                <span className="legend-item">
-                  <span aria-hidden="true">★</span> Your stop
-                </span>
-              </div>
-
-              {selectedState ? (
-                <CityCard
-                  state={selectedState}
-                  overview={overview}
-                  pinned={pinned.includes(selectedState.city.id)}
-                  giftedBefore={giftedIds.includes(selectedState.city.id)}
-                  onDeliver={deliverGift}
-                  onTogglePin={togglePin}
-                  onClose={() => setSelectedId(null)}
-                />
-              ) : (
-                <p className="map-hint">
-                  Tap a glowing dot on the map or a city in the route below. Then send a gift and
-                  watch the cheer meter climb.
+        <section id="cities" className="section" aria-labelledby="cities-title">
+          <Reveal>
+            <div className="section-head">
+              <span className="stage-no" aria-hidden="true">
+                01
+              </span>
+              <div>
+                <h2 id="cities-title" className="section-title">
+                  Pick a city or find your own
+                </h2>
+                <p className="section-text">
+                  Every city runs on its real local clock. Tap a city on the list and Santa flies there
+                  right now, drops presents on the town and moves on.
                 </p>
-              )}
+              </div>
             </div>
-
-            <AddCity onAdd={addCity} />
-          </div>
-        </section>
-
-        <section id="route" className="section" aria-labelledby="route-title">
-          <div className="section-head">
-            <span className="stage-no" aria-hidden="true">
-              02
-            </span>
-            <div>
-              <h2 id="route-title" className="section-title">
-                Santa&rsquo;s route, city by city
-              </h2>
-              <p className="section-text">
-                Each city runs on its real local clock and its real time zone. A check means the
-                gifts are delivered. A star means Santa is there right now.
-              </p>
+            <div className="tracker-deck">
+              <CityList overview={overview} selectedId={selectedId} currentId={currentCityId} onSelect={selectCity} />
+              <CitySearch index={index} onPick={pickCity} extraCount={extras.length} />
             </div>
-          </div>
-          <CityList
-            overview={overview}
-            selectedId={selectedId}
-            pinned={pinned}
-            onSelect={selectCity}
-            onUnpin={unpin}
-          />
+          </Reveal>
         </section>
 
         <section id="wish" className="section" aria-labelledby="wish-title">
-          <WishList wishes={wishes} onSave={saveWish} onDelete={deleteWish} onClear={clearWishes} />
-        </section>
-
-        <section id="how" className="section" aria-labelledby="how-title">
-          <HowItWorks />
+          <Reveal>
+            <WishList
+              wishes={wishes}
+              onSave={saveWish}
+              onDelete={deleteWish}
+              onClear={clearWishes}
+              onImport={importWishes}
+            />
+          </Reveal>
         </section>
       </main>
 
-      <Footer />
+      {selectedState && (
+        <div className="city-card-dock" data-testid="city-card-dock">
+          <CityCard
+            state={selectedState}
+            overview={overview}
+            stop={overview.states.findIndex((state) => state.city.id === selectedState.city.id) + 1}
+            onDrop={dropAtCity}
+            onClose={closeCard}
+          />
+        </div>
+      )}
+
+      <footer className="footer footer-slim" aria-label="About SANTA TRACKER">
+        <p className="footer-truth">
+          SANTA TRACKER. Made by BIGSTODG for family. The sleigh is a story. Every clock, the sun and
+          the stars are real.
+        </p>
+        <p className="footer-small">
+          Source code under the MIT License. Copyright BIGSTODG. <a href="./LICENSE">Read the license</a>.
+        </p>
+      </footer>
     </div>
   );
 }

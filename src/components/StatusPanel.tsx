@@ -4,26 +4,14 @@ import { placeName, seasonEndUtc, seasonStartUtc, wherePhrase } from '../lib/tra
 
 interface StatusPanelProps {
   overview: Overview;
-  gifts: number;
-  cheer: number;
   previewMs: number | null;
   onPreviewStart: () => void;
   onPreviewChange: (ms: number) => void;
   onPreviewExit: () => void;
 }
 
-export function cheerWord(cheer: number): string {
-  if (cheer >= 100) return 'Full sleigh of cheer';
-  if (cheer >= 85) return 'Gleaming';
-  if (cheer >= 60) return 'Bright';
-  if (cheer >= 35) return 'Warming up';
-  return 'Quiet night';
-}
-
 export default function StatusPanel({
   overview,
-  gifts,
-  cheer,
   previewMs,
   onPreviewStart,
   onPreviewChange,
@@ -38,7 +26,7 @@ export default function StatusPanel({
   return (
     <aside className="status-panel" aria-labelledby="santa-now-title">
       <div className="panel now-card">
-        <p className="panel-eyebrow">Santa right now</p>
+        <p className="panel-eyebrow">Status right now</p>
         <h2 id="santa-now-title" className="now-title" data-testid="now-title">
           {!inSeason && 'Santa is resting.'}
           {inSeason && hereNow.length > 0 && (
@@ -68,65 +56,45 @@ export default function StatusPanel({
 
         {inSeason && nextStop && (
           <p className="now-next">
-            Next stop: <strong>{nextStop.city.name}</strong>. Santa is due there at 10:00 PM local time.
+            Next stop: <strong>{nextStop.city.name}</strong>. The arrival window opens there at 10:00 PM local time.
           </p>
         )}
 
         {!inSeason && (
           <p className="now-next">
-            Christmas Eve is not here yet. Use the time machine below to watch the whole night.
+            Christmas Eve is not here yet. Use the time controls below to replay the whole night.
           </p>
         )}
 
         <div className="stat-row">
           <div className="stat">
-            <span className="stat-label">Gifts delivered by Santa</span>
-            <span className="stat-value" data-testid="delivered-count">
+            <span className="stat-label">Delivered on this route</span>
+            <span className="stat-value stat-value--pop" key={overview.deliveredCount} data-testid="delivered-count">
               {overview.deliveredCount}
               <span className="stat-of"> / {overview.totalCount}</span>
             </span>
-            <span className="stat-note">cities on the route</span>
+            <span className="stat-note">cities past 6:00 AM local time</span>
           </div>
           <div className="stat">
-            <span className="stat-label">Gifts you sent</span>
-            <span className="stat-value" data-testid="gift-count">
-              {gifts}
-            </span>
-            <span className="stat-note">tap a city and send one</span>
+            <span className="stat-label">Arrival window</span>
+            <span className="stat-value stat-value--small">10:00 PM to 6:00 AM</span>
+            <span className="stat-note">in each city&rsquo;s own time zone</span>
           </div>
         </div>
 
-        <div className="cheer">
-          <div className="cheer-head">
-            <span className="stat-label">Cheer meter</span>
-            <span className="cheer-value" data-testid="cheer-word">
-              {cheerWord(cheer)} · {cheer}
-            </span>
-          </div>
-          <div
-            className="cheer-track"
-            role="progressbar"
-            aria-label="Cheer meter"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={cheer}
-            aria-valuetext={`${cheer} of 100, ${cheerWord(cheer)}`}
-            data-testid="cheer-bar"
-          >
-            <span className="cheer-fill" style={{ width: `${cheer}%` }} />
-          </div>
-          <p className="cheer-note">You raise the cheer with every gift, stop and letter.</p>
-        </div>
+        <p className="status-honest">
+          The sleigh is a story. Every clock on this page is the real local time in that city.
+        </p>
       </div>
 
       <div className="panel travel-card">
-        <p className="panel-eyebrow">Time machine</p>
+        <p className="panel-eyebrow">Replay clock</p>
         {previewMs === null ? (
           <>
             <p className="travel-note">
               {inSeason
-                ? 'Want to see the whole night again? Jump to any minute of Christmas Eve.'
-                : 'Christmas is months away. Jump into Christmas Eve and watch Santa cross the world.'}
+                ? 'Jump to any minute of Christmas Eve, or press Play in the hero and chase the sleigh.'
+                : 'Christmas is months away. Jump into Christmas Eve and watch the clocks cross the world.'}
             </p>
             <button type="button" className="btn btn-soft" onClick={onPreviewStart} data-testid="preview-start">
               Preview Christmas Eve
@@ -135,7 +103,7 @@ export default function StatusPanel({
         ) : (
           <>
             <label className="travel-label" htmlFor="preview-slider">
-              Preview time: <strong data-testid="preview-time">{formatPreviewUtc(previewMs)}</strong>
+              Replay time: <strong data-testid="preview-time">{formatPreviewUtc(previewMs)}</strong>
             </label>
             <input
               id="preview-slider"

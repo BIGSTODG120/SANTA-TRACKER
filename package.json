@@ -2,7 +2,7 @@
   "name": "santa-tracker",
   "private": true,
   "version": "1.0.0",
-  "description": "SANTA TRACKER: a kid-friendly Christmas Eve story powered by each city's real local clock. By BIGSTODG.",
+  "description": "SANTA TRACKER by BIGSTODG: a serious Christmas Eve tracker with real local clocks in 12,000+ cities, real astronomy, real routes and an installable offline app. The sleigh is a story.",
   "author": "BIGSTODG (https://github.com/BIGSTODG120)",
   "license": "MIT",
   "type": "module",
@@ -14,19 +14,29 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "check:copy": "node scripts/check-copy.mjs"
+    "check:copy": "node scripts/check-copy.mjs",
+    "data:fetch": "node scripts/fetch-data.mjs",
+    "data:build": "node scripts/build-data.mjs"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "leaflet": "^1.9.4",
+    "postprocessing": "^6.39.6",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.0",
     "@playwright/test": "^1.57.0",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.12",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.1.0",
     "eslint": "^9.39.0",
     "eslint-plugin-react-hooks": "^7.0.0",

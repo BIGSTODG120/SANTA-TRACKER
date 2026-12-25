@@ -1,11 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const SEASON_START_ISO = '2026-12-23T10:00:00.000Z';
-const SEASON_END_ISO = '2026-12-26T18:00:00.000Z';
-// Inside the season window: December 24, 20:00 UTC.
-const PREVIEW_TARGET_ISO = '2026-12-24T20:00:00.000Z';
-
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('console', (message) => {
@@ -13,6 +8,15 @@ function collectErrors(page: Page): string[] {
   });
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
+}
+
+function collectThirdParty(page: Page): string[] {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.startsWith('http') && !url.startsWith('http://127.0.0.1:4173')) requests.push(url);
+  });
+  return requests;
 }
 
 async function expectNoOverflow(page: Page) {
@@ -23,138 +27,213 @@ async function expectNoOverflow(page: Page) {
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth + 1);
 }
 
-async function enterPreviewAt(page: Page, iso: string) {
-  const startButton = page.getByTestId('preview-start');
-  await expect(startButton).toBeVisible();
-  await startButton.click();
-  await expect(page.getByTestId('preview-banner')).toBeVisible();
-  // The slider uses the year of the current season, so compute the value from the season span.
-  const slider = page.getByTestId('preview-slider');
-  await slider.fill(String(new Date(iso).getTime()));
+async function presentCount(page: Page): Promise<number> {
+  const text = (await page.getByTestId('present-count').textContent()) ?? '0';
+  return Number(text.replace(/,/g, ''));
 }
 
-test.describe('SANTA TRACKER', () => {
-  test('loads with no console errors, real title and an honest footer', async ({ page }) => {
+test.describe('SANTA TRACKER live show', () => {
+  test('loads with no console errors, no third-party requests, real title and a small honest line', async ({ page }) => {
     const errors = collectErrors(page);
+    const thirdParty = collectThirdParty(page);
     await page.goto('./');
     await expect(page).toHaveTitle('SANTA TRACKER by BIGSTODG');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Follow Santa around the world tonight.');
-    await expect(page.getByTestId('status-headline')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Watch Santa cross a living Earth.');
+    await expect(page.getByTestId('hero-headline')).toContainText('Santa is');
+    await expect(page.getByTestId('honest-line')).toContainText('The sleigh is a story.');
+    await expect(page.getByTestId('honest-line')).toContainText('Every clock here is the real local time.');
     await expect(page.locator('.topbar')).toContainText('SANTA TRACKER');
     await expect(page.locator('.topbar')).toContainText('by BIGSTODG');
     const footer = page.locator('footer');
-    await expect(footer).toContainText('Made by BIGSTODG');
-    await expect(footer.locator('a[href="https://github.com/BIGSTODG120"]')).toBeVisible();
-    await expect(footer).toContainText('A Christmas Eve story powered by each city');
-    await expect(footer).toContainText('PROJECT STANDARDS v1.0 by BIGSTODG');
-    await expect(footer).toContainText('Universal Cinematic Studio Pack V3 by BIGSTODG');
-    await expect(footer).toContainText('file.html prototype');
-    await expect(footer).toContainText('React and React DOM, MIT License');
+    await expect(footer).toContainText('Made by BIGSTODG for family');
+    await expect(footer).toContainText('MIT License');
+    await expect(page.getByTestId('leaflet-map')).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    expect(thirdParty).toEqual([]);
     await expectNoOverflow(page);
     expect(errors).toEqual([]);
   });
 
-  test('preview time machine drives the three statuses from real local clocks', async ({ page }) => {
+  test('with no clicks at all, Santa moves, presents drop and the counter climbs', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
-    await enterPreviewAt(page, PREVIEW_TARGET_ISO);
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+    await expect(page.getByTestId('scene3d').locator('canvas')).toBeVisible();
 
-    await expect(page.getByTestId('preview-time')).toHaveText('Dec 24, 20:00 UTC');
-    await expect(page.getByTestId('now-title')).toHaveText('Santa is in Tokyo and 5 more.');
-    await expect(page.getByTestId('status-headline')).toHaveText('Santa is in Tokyo and 5 more cities right now.');
-    await expect(page.getByTestId('delivered-count')).toHaveText('2 / 20');
-    await expect(page.getByTestId('city-row-auckland')).toHaveAttribute('data-status', 'delivered');
-    await expect(page.getByTestId('city-row-sydney')).toHaveAttribute('data-status', 'delivered');
-    await expect(page.getByTestId('city-row-tokyo')).toHaveAttribute('data-status', 'here-now');
-    await expect(page.getByTestId('city-row-new-york')).toHaveAttribute('data-status', 'on-the-way');
-    await expect(page.getByTestId('city-row-honolulu')).toHaveAttribute('data-status', 'on-the-way');
+    const startState = (await page.getByTestId('show-state').textContent()) ?? '';
+    const startCount = await presentCount(page);
+    const frames0 = Number((await page.getByTestId('scene3d').getAttribute('data-frames')) ?? '0');
+    expect(frames0).toBeGreaterThan(3);
 
-    const slider = page.getByTestId('preview-slider');
-    const min = await slider.evaluate((el) => Number((el as HTMLInputElement).min));
-    const max = await slider.evaluate((el) => Number((el as HTMLInputElement).max));
-    expect(new Date(min).toISOString()).toBe(SEASON_START_ISO);
-    // The slider stops one step before the season closes, so preview always stays inside the story.
-    expect(new Date(max).toISOString()).toBe('2026-12-26T17:45:00.000Z');
-    expect(max).toBeLessThan(new Date(SEASON_END_ISO).getTime());
+    // Nobody touches the page. Presents keep falling and the counter keeps climbing.
+    await expect.poll(() => presentCount(page), { timeout: 14_000 }).toBeGreaterThan(startCount + 1);
 
-    // At the very start of Christmas Eve on Earth, nothing is delivered yet.
-    await slider.fill(String(new Date(SEASON_START_ISO).getTime()));
-    await expect(page.getByTestId('delivered-count')).toHaveText('0 / 20');
-    await expect(page.getByTestId('now-title')).toContainText('North Pole');
+    // The sleigh moves on to another city by itself.
+    await expect.poll(async () => (await page.getByTestId('show-state').textContent()) ?? '', { timeout: 16_000 }).not.toBe(startState);
+    await expect(page.getByTestId('santa-position')).toContainText(/Sleigh is (flying to|over)/);
 
-    // At the last preview step, every city has gifts.
-    await slider.fill(String(max));
-    await expect(page.getByTestId('delivered-count')).toHaveText('20 / 20');
-    await expect(page.getByTestId('now-title')).toHaveText('Santa finished the whole route.');
-    await expect(page.getByTestId('status-headline')).toHaveText('Santa delivered to every city on this route.');
+    // The counter keeps climbing after the city change too.
+    const midCount = await presentCount(page);
+    await expect.poll(() => presentCount(page), { timeout: 12_000 }).toBeGreaterThan(midCount);
 
-    // Leaving preview returns to real time and hides the banner.
-    await page.getByTestId('preview-exit').click();
-    await expect(page.getByTestId('preview-banner')).toHaveCount(0);
-    await expect(page.getByTestId('preview-start')).toBeVisible();
+    // Gifts stay on the globe: hotspots report presents dropped at the cities.
+    const giftsText = await page.locator('.hotspots').textContent();
+    expect(giftsText).toMatch(/\d+ gifts/);
     expect(errors).toEqual([]);
   });
 
-  test('a city opens, sends a gift and raises the cheer meter', async ({ page }) => {
+  test('tap a city and Santa flies there, drop a present, open the little map card', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
-    await enterPreviewAt(page, PREVIEW_TARGET_ISO);
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
 
-    await page.getByTestId('city-row-tokyo').click();
-    await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
-    await expect(page.getByTestId('city-card-status')).toHaveText('Santa is here now');
-    await expect(page.getByTestId('city-card')).toContainText('Local clock:');
+    await page.getByTestId('city-row-new-york').click();
+    await expect(page.getByTestId('city-card-name')).toHaveText('New York');
+    await expect(page.getByTestId('santa-position')).toContainText('New York', { timeout: 8000 });
+    await expect.poll(async () => (await page.getByTestId('show-state').textContent()) ?? '', { timeout: 6000 }).toContain('new-york');
 
-    // The map marker selects the same city.
-    await page.getByTestId('city-marker-london').click();
-    await expect(page.getByTestId('city-card-name')).toHaveText('London');
-    await expect(page.getByTestId('city-card-status')).toHaveText('On the way');
+    const before = await presentCount(page);
+    await page.getByTestId('city-drop').click();
+    await expect.poll(() => presentCount(page)).toBe(before + 1);
 
-    await expect(page.getByTestId('gift-count')).toHaveText('0');
-    const cheerBefore = Number(await page.getByTestId('cheer-bar').getAttribute('aria-valuenow'));
-    await page.getByTestId('deliver-button').click();
-    await expect(page.getByTestId('gift-count')).toHaveText('1');
-    const cheerAfter = Number(await page.getByTestId('cheer-bar').getAttribute('aria-valuenow'));
-    expect(cheerAfter).toBeGreaterThan(cheerBefore);
-    await expect(page.getByTestId('deliver-button')).toContainText('Send another gift');
-    await expect(page.locator('.gift-burst')).toHaveCount(1);
+    // The small map card loads Leaflet only when asked.
+    await page.getByTestId('city-map-open').click();
+    await expect(page.getByTestId('leaflet-map')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.leaflet-map .leaflet-marker-icon')).not.toHaveCount(0, { timeout: 15_000 });
+    await page.getByTestId('city-map-close').click();
+    await expect(page.getByTestId('leaflet-map')).toHaveCount(0);
 
-    // Close returns to the hint.
     await page.getByRole('button', { name: 'Close city details' }).click();
     await expect(page.getByTestId('city-card')).toHaveCount(0);
-    await expect(page.locator('.map-hint')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
-  test('add a city is honest about route coverage', async ({ page }) => {
+  test('big kid controls: Play and Pause, Make it snow, Who is this for, Drop a present, Sound', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
 
-    await page.getByTestId('add-city-input').fill('Atlantis');
-    await page.getByTestId('add-city-button').click();
-    await expect(page.getByTestId('add-city-feedback')).toContainText('Atlantis is not on the list yet');
-    await expect(page.getByTestId('your-stops')).toHaveCount(0);
+    // The show starts running: the button offers Pause.
+    const play = page.getByTestId('play-toggle');
+    await expect(play).toContainText('Pause');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
 
-    await page.getByTestId('add-city-input').fill('reykjavik');
-    await page.getByTestId('add-city-button').click();
-    await expect(page.getByTestId('add-city-feedback')).toContainText('Reykjavik is now in your stops');
-    await expect(page.getByTestId('your-stops')).toContainText('Reykjavik');
-    await expect(page.getByTestId('add-city-input')).toHaveValue('');
+    // Pause freezes the world.
+    await play.click();
+    await expect(play).toContainText('Play');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    await page.waitForTimeout(500);
+    const frozenState = await page.getByTestId('show-state').textContent();
+    const frozenCount = await presentCount(page);
+    await page.waitForTimeout(2200);
+    expect(await page.getByTestId('show-state').textContent()).toBe(frozenState);
+    expect(await presentCount(page)).toBe(frozenCount);
 
-    await page.reload();
-    await expect(page.getByTestId('your-stops')).toContainText('Reykjavik');
-    await page.getByRole('button', { name: 'Remove Reykjavik from your stops' }).click();
-    await expect(page.getByTestId('your-stops')).toHaveCount(0);
+    // Drop a present by hand while paused: instant and obvious.
+    await page.getByTestId('drop-present').click();
+    await expect.poll(() => presentCount(page)).toBeGreaterThan(frozenCount);
+
+    // Make it snow for a few seconds.
+    const snow = page.getByTestId('make-snow');
+    await snow.click();
+    await expect(snow).toHaveAttribute('aria-pressed', 'true');
+    await expect(snow).toContainText('Snowing hard!');
+    await expect(snow).toHaveAttribute('aria-pressed', 'false', { timeout: 8000 });
+
+    // Who is this for? The next drop calls out the name.
+    await page.getByTestId('for-input').fill('Mia');
+    await expect(page.getByTestId('for-hint')).toContainText('For Mia!');
+    await play.click();
+    await expect(play).toContainText('Pause');
+    await expect(page.getByTestId('for-banner')).toHaveText('For Mia!', { timeout: 9000 });
+    await expect(page.getByTestId('for-banner')).toHaveCount(0, { timeout: 5000 });
+
+    // The show keeps running after the controls were used.
+    const afterCount = await presentCount(page);
+    await expect.poll(() => presentCount(page), { timeout: 10_000 }).toBeGreaterThan(afterCount);
+
+    // Sound starts on and toggles with a real pressed state.
+    const sound = page.getByTestId('sound-toggle');
+    await expect(sound).toHaveAttribute('aria-pressed', 'true');
+    await expect(sound).toContainText('Sound on');
+    await sound.click();
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    await expect(sound).toContainText('Sound off');
+    await sound.click();
+    await expect(sound).toHaveAttribute('aria-pressed', 'true');
     expect(errors).toEqual([]);
   });
 
-  test('letters save in localStorage, survive reload and delete cleanly', async ({ page }) => {
+  test('find any city by search, by Find my city, and stay honest about unknown names', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+
+    await page.getByTestId('add-city-input').fill('Zzzqqq');
+    await page.getByTestId('add-city-button').click();
+    await expect(page.getByTestId('add-city-feedback')).toContainText('No city over 50,000 people matches "Zzzqqq"');
+    await expect(page.getByTestId('extra-city-count')).toHaveText('0');
+
+    await page.getByTestId('add-city-input').fill('Ulaanbaatar');
+    await expect(page.getByTestId('city-search-results')).toBeVisible();
+    await page.locator('[data-testid^="city-result-"]').first().click();
+    await expect(page.getByTestId('city-card-name')).toBeVisible();
+    const pickedName = ((await page.getByTestId('city-card-name').textContent()) ?? '').trim();
+    expect(pickedName.length).toBeGreaterThan(2);
+    await expect(page.getByTestId('extra-city-count')).toHaveText('1');
+    await expect(page.getByTestId('santa-position')).toContainText(pickedName, { timeout: 8000 });
+    await expect(page.locator('.city-row', { hasText: pickedName })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Close city details' }).click();
+
+    // Find my city uses the browser location and the local list, no network call.
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ latitude: 40.7128, longitude: -74.006 });
+    await page.getByTestId('find-my-city').click();
+    await expect(page.getByTestId('add-city-feedback')).toContainText('Nearest city: New York', { timeout: 8000 });
+    await expect(page.getByTestId('city-card-name')).toHaveText('New York');
+    await page.getByRole('button', { name: 'Close city details' }).click();
+    expect(errors).toEqual([]);
+  });
+
+  test('route switch swaps the cities and the show follows the new route', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('./');
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+
+    await page.getByTestId('route-usa').click();
+    await expect(page.getByTestId('route-usa')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.city-row')).toHaveCount(20);
+    await expect(page.getByTestId('city-row-us-new-york')).toBeVisible();
+    await expect(page.getByTestId('city-row-us-honolulu')).toBeVisible();
+    await expect(page.getByTestId('city-row-tokyo')).toHaveCount(0);
+    await expect.poll(async () => (await page.getByTestId('show-state').textContent()) ?? '', { timeout: 6000 }).toContain('us-new-york');
+
+    await page.getByTestId('city-row-us-denver').click();
+    await expect(page.getByTestId('city-card-name')).toHaveText('Denver');
+    await expect(page.getByTestId('city-card-stop')).toHaveText('Stop 11 of 20');
+    await expect(page.getByTestId('city-card-country')).toHaveText('CO · United States');
+    await page.getByRole('button', { name: 'Close city details' }).click();
+
+    await page.getByTestId('route-global').click();
+    await expect(page.locator('.city-row')).toHaveCount(40, { timeout: 20_000 });
+    await expect(page.getByTestId('city-row-auckland')).toBeVisible();
+    await expect(page.getByTestId('city-row-us-denver')).toHaveCount(0);
+    await expectNoOverflow(page);
+
+    await page.getByTestId('route-world').click();
+    await expect(page.getByTestId('city-row-tokyo')).toBeVisible();
+    await expect(page.locator('.city-row')).toHaveCount(20);
+    expect(errors).toEqual([]);
+  });
+
+  test('letters save in localStorage, survive reload, delete cleanly and export as JSON', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('./');
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
     await expect(page.getByTestId('wish-empty')).toBeVisible();
 
     await page.getByTestId('wish-save').click();
-    await expect(page.getByTestId('wish-feedback')).toHaveText('Write a wish first, then save it.');
+    await expect(page.getByTestId('wish-feedback')).toHaveText('Write a letter first, then save it.');
 
     await page.getByTestId('wish-input').fill('A red bicycle and snow for the whole street.');
     await page.getByTestId('wish-save').click();
@@ -167,43 +246,110 @@ test.describe('SANTA TRACKER', () => {
     await expect(page.getByTestId('wish-item')).toHaveCount(1);
     await expect(page.getByTestId('wish-list')).toContainText('A red bicycle');
 
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByTestId('wish-export').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('santa-tracker-letters.json');
+
+    await page.getByTestId('wish-import-input').setInputFiles({
+      name: 'letters.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          app: 'SANTA TRACKER',
+          kind: 'letters',
+          version: 1,
+          wishes: [{ id: 'imp-1', text: 'A kite for the park.', savedAt: '2026-12-24T10:00:00.000Z' }],
+        }),
+      ),
+    });
+    await expect(page.getByTestId('wish-file-feedback')).toContainText('Imported 1 letter');
+    await expect(page.getByTestId('wish-item')).toHaveCount(2);
+
+    await page.getByTestId('wish-delete').first().click();
+    await expect(page.getByTestId('wish-item')).toHaveCount(1);
     await page.getByTestId('wish-delete').click();
-    await expect(page.getByTestId('wish-empty')).toBeVisible();
-    await page.reload();
     await expect(page.getByTestId('wish-empty')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
-  test('sound starts muted and toggles with a real pressed state', async ({ page }) => {
+  test('3D scene waits in a hidden tab, starts when visible, pauses again when hidden or scrolled away', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.addInitScript(() => {
+      let hidden = true;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+      const w = window as unknown as { __setHidden?: (value: boolean) => void };
+      w.__setHidden = (value: boolean) => {
+        hidden = value;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    });
+    const setHidden = (value: boolean) =>
+      page.evaluate((next) => (window as unknown as { __setHidden: (value: boolean) => void }).__setHidden(next), value);
+    const frameCount = async () => Number((await page.getByTestId('scene3d').getAttribute('data-frames')) ?? '0');
+
     await page.goto('./');
-    const toggle = page.getByTestId('sound-toggle');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(toggle).toContainText('Sound off');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(toggle).toContainText('Sound on');
+    await expect(page.getByTestId('hero-poster')).toBeVisible();
+    await page.waitForTimeout(900);
+    const hiddenA = await frameCount();
+    await page.waitForTimeout(700);
+    expect(await frameCount()).toBe(hiddenA);
+    expect(hiddenA).toBe(0);
+    await expect(page.locator('.hero-stage')).not.toHaveClass(/is-ready/);
+    // The show clock also rests in a hidden tab.
+    const hiddenShow = await page.getByTestId('show-state').textContent();
+    await page.waitForTimeout(900);
+    expect(await page.getByTestId('show-state').textContent()).toBe(hiddenShow);
+
+    await setHidden(false);
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+    const started = await frameCount();
+    await expect.poll(frameCount, { timeout: 10_000 }).toBeGreaterThan(started);
+    await expect(page.getByTestId('hero-poster')).toHaveCSS('opacity', '0', { timeout: 5000 });
+    await expect(page.getByTestId('santa-position')).toBeVisible();
+
+    await setHidden(true);
+    await page.waitForTimeout(700);
+    const paused = await frameCount();
+    await page.waitForTimeout(800);
+    expect(await frameCount()).toBe(paused);
+
+    await setHidden(false);
+    await expect.poll(frameCount, { timeout: 10_000 }).toBeGreaterThan(paused);
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(700);
+    const offscreen = await frameCount();
+    await page.waitForTimeout(800);
+    expect(await frameCount()).toBe(offscreen);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(frameCount, { timeout: 10_000 }).toBeGreaterThan(offscreen);
+    expect(errors).toEqual([]);
   });
 
-  test('keyboard: skip link, city rows and controls work without a mouse', async ({ page }) => {
+  test('keyboard: skip link, city rows, card and big controls work without a mouse', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+
     await page.keyboard.press('Tab');
     await expect(page.locator('.skip-link')).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.locator('#tracker')).toBeInViewport();
+    await expect(page.locator('#cities')).toBeInViewport();
 
     await page.getByTestId('city-row-tokyo').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
     await expect(page.getByTestId('city-row-tokyo')).toHaveAttribute('aria-pressed', 'true');
 
-    await page.getByTestId('deliver-button').focus();
+    await page.getByTestId('play-toggle').focus();
+    const before = await page.getByTestId('play-toggle').getAttribute('aria-pressed');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('gift-count')).toHaveText('1');
+    await expect(page.getByTestId('play-toggle')).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
 
-    await page.getByTestId('pin-button').focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('your-stops')).toContainText('Tokyo');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('city-card')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -211,17 +357,20 @@ test.describe('SANTA TRACKER', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('./');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('show-city')).toBeVisible();
     await expectNoOverflow(page);
-    await enterPreviewAt(page, PREVIEW_TARGET_ISO);
+    await expect(page.getByTestId('play-toggle')).toBeVisible();
     await page.getByTestId('city-row-new-york').click();
     await expect(page.getByTestId('city-card-name')).toHaveText('New York');
     await expectNoOverflow(page);
   });
+
   test('axe accessibility scan: 0 violations on the main states', async ({ page }) => {
     await page.goto('./');
-    await enterPreviewAt(page, PREVIEW_TARGET_ISO);
+    await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
     await page.getByTestId('city-row-tokyo').click();
-    await page.getByTestId('deliver-button').click();
+    await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
+    await page.getByTestId('for-input').fill('Mia');
     await page.getByTestId('wish-input').fill('A red bicycle and snow for the whole street.');
     await page.getByTestId('wish-save').click();
     await expect(page.getByTestId('wish-item')).toHaveCount(1);
@@ -229,7 +378,9 @@ test.describe('SANTA TRACKER', () => {
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
-    const summary = results.violations.map((v) => `${v.id} (${v.nodes.length} nodes)`).join(', ');
+    const summary = results.violations
+      .map((v) => `${v.id} (${v.nodes.length} nodes: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')})`)
+      .join(', ');
     expect(summary).toBe('');
     expect(results.violations).toHaveLength(0);
     console.log(
@@ -241,21 +392,67 @@ test.describe('SANTA TRACKER', () => {
 test.describe('reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('gives a static alternative and keeps every control working', async ({ page }) => {
+  test('gives a calm still world with every control in HTML', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('./');
-    await expect(page.locator('.hero-snow')).toBeHidden();
-    const animation = await page.locator('.hero-art').evaluate((el) => getComputedStyle(el).animationName);
-    expect(animation).toBe('none');
-    const scrollBehavior = await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
-    expect(scrollBehavior).toBe('auto');
+    await expect(page.getByTestId('hero-stage')).toHaveClass(/is-poster/);
+    await expect(page.getByTestId('hero-stage')).not.toHaveClass(/is-ready/);
+    await expect(page.getByTestId('poster-note')).toContainText('Reduced motion is on');
+    await expect(page.getByTestId('scene3d')).toHaveCount(0);
+    await expect(page.getByTestId('hero-scene')).toHaveCount(0);
+    await expect(page.getByTestId('scene-controls')).toHaveCount(0);
+    await expect(page.locator('.hero-snow')).toHaveCount(0);
 
-    await enterPreviewAt(page, PREVIEW_TARGET_ISO);
+    // The show rests until someone presses Play.
+    await expect(page.getByTestId('play-toggle')).toContainText('Play');
+    const still = await page.getByTestId('show-state').textContent();
+    const stillCount = await presentCount(page);
+    await page.waitForTimeout(1800);
+    expect(await page.getByTestId('show-state').textContent()).toBe(still);
+    expect(await presentCount(page)).toBe(stillCount);
+
+    await page.getByTestId('play-toggle').click();
+    await expect(page.getByTestId('play-toggle')).toContainText('Pause');
+    await expect.poll(() => presentCount(page), { timeout: 12_000 }).toBeGreaterThan(stillCount);
+
     await page.getByTestId('city-row-tokyo').click();
-    await page.getByTestId('deliver-button').click();
-    await expect(page.getByTestId('gift-count')).toHaveText('1');
-    await expect(page.locator('.gift-burst')).toHaveCount(0);
-    await expect(page.getByTestId('now-title')).toContainText('Tokyo');
+    await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
+    await page.getByTestId('city-drop').click();
+    await expect.poll(() => presentCount(page)).toBeGreaterThan(stillCount + 1);
+    await expect(page.getByTestId('show-city')).toHaveText('Tokyo', { timeout: 6000 });
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('no WebGL', () => {
+  test('falls back to the cover art and the show keeps running in HTML', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: any[]) {
+        if (type.includes('webgl') || type.includes('webgl2')) return null;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (original as any).call(this, type, ...rest);
+      } as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    await page.goto('./');
+    await expect(page.getByTestId('hero-stage')).toHaveClass(/is-poster/);
+    await expect(page.getByTestId('poster-note')).toContainText('3D needs WebGL');
+    await expect(page.getByTestId('scene3d')).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const posterOpacity = await page.getByTestId('hero-poster').evaluate((el) => getComputedStyle(el).opacity);
+    expect(posterOpacity).toBe('1');
+
+    // Even without WebGL the show runs: the counter climbs with no clicks.
+    const startCount = await presentCount(page);
+    await expect.poll(() => presentCount(page), { timeout: 14_000 }).toBeGreaterThan(startCount + 1);
+
+    await page.getByTestId('play-toggle').click();
+    await expect(page.getByTestId('play-toggle')).toContainText('Play');
+    await page.getByTestId('city-row-tokyo').click();
+    await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
+    await expectNoOverflow(page);
     expect(errors).toEqual([]);
   });
 });

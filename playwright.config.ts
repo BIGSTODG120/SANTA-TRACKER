@@ -2,6 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
 
+// Headless Chromium on CI has no GPU. These flags let Chromium fall back to the
+// SwiftShader software renderer so the WebGL scene runs in tests. The app
+// reports that renderer as software WebGL, and the real GPU path stays untested here.
+const softwareWebgl = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+
 export default defineConfig({
   testDir: './tests',
   timeout: 60_000,
@@ -14,6 +19,7 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'off',
     video: 'off',
+    launchOptions: { args: softwareWebgl },
   },
   projects: [
     {

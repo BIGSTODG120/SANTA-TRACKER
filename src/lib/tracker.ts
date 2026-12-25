@@ -16,6 +16,10 @@
  */
 
 import type { City } from '../data/cities';
+import { getLocalParts, zonedTimeToUtc, type LocalParts } from './zone';
+
+export { getLocalParts };
+export type { LocalParts };
 
 /** Local hour on December 25 when a city counts as delivered. */
 export const DELIVERY_CUTOFF_HOUR = 6;
@@ -35,15 +39,6 @@ export function seasonEndUtc(year: number): Date {
 }
 
 export type CityStatus = 'delivered' | 'here-now' | 'on-the-way';
-
-export interface LocalParts {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-}
 
 export interface SeasonState {
   inSeason: boolean;
@@ -76,46 +71,8 @@ export interface Overview {
   nextStop: CityState | null;
   deliveredCount: number;
   totalCount: number;
-  /** Sleigh position on the route, from 0 (North Pole) to totalCount - 1 (Honolulu). */
+  /** Sleigh position on the route, from 0 (first city) to totalCount - 1 (last city). */
   progress: number;
-  /** 0 to 1 share of the route that is complete. */
-  progressRatio: number;
-}
-
-const partsFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function partsFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = partsFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    });
-    partsFormatters.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
-/** Real local wall clock for an instant, in a real IANA time zone. */
-export function getLocalParts(date: Date, timeZone: string): LocalParts {
-  const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
-  for (const part of partsFormatter(timeZone).formatToParts(date)) {
-    parts[part.type] = part.value;
-  }
-  return {
-    year: Number(parts.year),
-    month: Number(parts.month),
-    day: Number(parts.day),
-    hour: Number(parts.hour),
-    minute: Number(parts.minute),
-    second: Number(parts.second),
-  };
 }
 
 /** Minutes since January 1 00:00 of the local year, for wall clock comparisons. */
@@ -217,7 +174,17 @@ export function getOverview(now: Date, cities: readonly City[]): Overview {
     deliveredCount: delivered.length,
     totalCount: states.length,
     progress,
-    progressRatio: states.length > 1 ? progress / (states.length - 1) : 0,
+  };
+}
+
+/**
+ * The real arrival window for one city in a season year, in UTC: 10:00 PM on
+ * December 24 local time to 6:00 AM on December 25 local time.
+ */
+export function arrivalWindowUtc(city: City, year: number): { start: Date; end: Date } {
+  return {
+    start: zonedTimeToUtc(year, 12, 24, ARRIVAL_WINDOW_START_HOUR, 0, city.timeZone),
+    end: zonedTimeToUtc(year, 12, 25, DELIVERY_CUTOFF_HOUR, 0, city.timeZone),
   };
 }
 
@@ -246,6 +213,42 @@ export function headlineFor(overview: Overview): string {
     return 'Santa delivered to every city on this route.';
   }
   return `Santa is flying to ${placeName(overview.current.city)}.`;
+}
+
+export type SleighSpotKind = 'selected' | 'here' | 'flying' | 'rest' | 'done';
+
+export interface SleighSpot {
+  kind: SleighSpotKind;
+  /** City the sleigh sits over, or is flying to. */
+  city: City | null;
+  /** Plain caption for the 3D stage. */
+  caption: string;
+}
+
+/**
+ * Where the sleigh is in the story right now. Without a pick it follows the
+ * same facts as the headline: the first here-now city, the next city on the
+ * way, the rest stop off season, or the last city when the route is done.
+ * A picked city sends the sleigh there until the card closes.
+ */
+export function sleighSpotFor(overview: Overview, selectedCity: City | null): SleighSpot {
+  if (selectedCity) {
+    return { kind: 'selected', city: selectedCity, caption: `Sleigh flew to ${placeName(selectedCity)} for you` };
+  }
+  if (!overview.season.inSeason) {
+    const first = overview.states[0]?.city ?? null;
+    return { kind: 'rest', city: first, caption: first ? `Sleigh resting at ${placeName(first)}` : 'Sleigh resting' };
+  }
+  if (overview.hereNow.length > 0) {
+    const city = overview.hereNow[0].city;
+    return { kind: 'here', city, caption: `Sleigh is over ${placeName(city)}` };
+  }
+  if (overview.current) {
+    const city = overview.current.city;
+    return { kind: 'flying', city, caption: `Sleigh is flying to ${placeName(city)}` };
+  }
+  const last = overview.states[overview.states.length - 1]?.city ?? null;
+  return { kind: 'done', city: last, caption: last ? `Sleigh finished in ${placeName(last)}` : 'Sleigh finished' };
 }
 
 /** Plain status label for kids. */

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTE } from '../data/cities';
-import { project, pointAlong, polylineLength, MAP_WIDTH, MAP_HEIGHT, MAP_PAD } from '../data/worldMap';
+import { ALL_ROUTE_CITIES, ROUTE, ROUTES, US_ROUTE } from '../data/cities';
 import {
   ARRIVAL_WINDOW_HOURS,
   ARRIVAL_WINDOW_START_HOUR,
@@ -15,6 +14,7 @@ import {
   normalizeQuery,
   seasonEndUtc,
   seasonStartUtc,
+  sleighSpotFor,
   statusForLocal,
   statusLabel,
 } from './tracker';
@@ -281,43 +281,109 @@ describe('city matching for add a city', () => {
   });
 });
 
-describe('map projection', () => {
-  it('keeps every marker inside the padded map box', () => {
-    for (const c of ROUTE) {
-      const p = project(c.lat, c.lon);
-      expect(p.x).toBeGreaterThanOrEqual(MAP_PAD);
-      expect(p.x).toBeLessThanOrEqual(MAP_WIDTH - MAP_PAD);
-      expect(p.y).toBeGreaterThanOrEqual(MAP_PAD);
-      expect(p.y).toBeLessThanOrEqual(MAP_HEIGHT - MAP_PAD);
+describe('United States route', () => {
+  it('has 20 unique stops with valid coordinates, real time zones and state codes', () => {
+    expect(US_ROUTE.length).toBe(20);
+    expect(new Set(US_ROUTE.map((c) => c.id)).size).toBe(20);
+    expect(new Set(ROUTES.world.cities.map((c) => c.id)).size).toBe(20);
+    expect(new Set(ALL_ROUTE_CITIES.map((c) => c.id)).size).toBe(40);
+    for (const c of US_ROUTE) {
+      expect(c.country).toBe('United States');
+      expect(c.region).toMatch(/^[A-Z]{2}$/);
+      expect(c.lat).toBeGreaterThanOrEqual(-90);
+      expect(c.lat).toBeLessThanOrEqual(90);
+      expect(c.lon).toBeGreaterThanOrEqual(-180);
+      expect(c.lon).toBeLessThanOrEqual(180);
+      expect(() => new Intl.DateTimeFormat('en-GB', { timeZone: c.timeZone })).not.toThrow();
     }
   });
 
-  it('walks the route polyline from the first city to the last', () => {
-    const points = ROUTE.map((c) => project(c.lat, c.lon));
-    const total = polylineLength(points);
-    expect(total).toBeGreaterThan(1000);
-    const start = pointAlong(points, 0);
-    expect(start.x).toBeCloseTo(points[0].x, 5);
-    expect(start.y).toBeCloseTo(points[0].y, 5);
-    const end = pointAlong(points, total);
-    expect(end.x).toBeCloseTo(points[points.length - 1].x, 5);
-    expect(end.y).toBeCloseTo(points[points.length - 1].y, 5);
-    // Halfway along the line is halfway along the total length.
-    let walked = 0;
-    let half = 0;
-    for (let i = 1; i < points.length; i += 1) {
-      const seg = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      if (walked + seg >= total / 2) {
-        const t = (total / 2 - walked) / seg;
-        half = i;
-        const mid = pointAlong(points, total / 2);
-        expect(mid.x).toBeCloseTo(points[i - 1].x + (points[i].x - points[i - 1].x) * t, 4);
-        expect(mid.y).toBeCloseTo(points[i - 1].y + (points[i].y - points[i - 1].y) * t, 4);
-        break;
-      }
-      walked += seg;
+  it('spreads across 18 states and Washington, DC', () => {
+    const regions = new Set(US_ROUTE.map((c) => c.region));
+    expect(regions.size).toBe(19);
+    expect(regions.has('DC')).toBe(true);
+    for (const code of ['NY', 'FL', 'GA', 'MI', 'IL', 'TN', 'LA', 'MN', 'TX', 'CO', 'UT', 'AZ', 'NV', 'CA', 'OR', 'WA', 'AK', 'HI']) {
+      expect(regions.has(code)).toBe(true);
     }
-    expect(half).toBeGreaterThan(0);
+  });
+
+  it('runs east to west: December UTC offsets never increase along the route', () => {
+    const sample = new Date(Date.UTC(2026, 11, 24, 12, 0));
+    const offsets = US_ROUTE.map((c) => {
+      const local = getLocalParts(sample, c.timeZone);
+      return local.hour - sample.getUTCHours() + (local.day - sample.getUTCDate()) * 24;
+    });
+    for (let i = 1; i < offsets.length; i += 1) {
+      expect(offsets[i]).toBeLessThanOrEqual(offsets[i - 1]);
+    }
+    expect(offsets[0]).toBe(-5);
+    expect(offsets[offsets.length - 1]).toBe(-10);
+  });
+
+  it('finds stops by city, state name and state code', () => {
+    expect(findCityByQuery('Texas', US_ROUTE)?.id).toBe('us-dallas');
+    expect(findCityByQuery('Colorado', US_ROUTE)?.id).toBe('us-denver');
+    expect(findCityByQuery('Hawaii', US_ROUTE)?.id).toBe('us-honolulu');
+    expect(findCityByQuery('Washington DC', US_ROUTE)?.id).toBe('us-washington');
+    expect(findCityByQuery('new york state', US_ROUTE)?.id).toBe('us-new-york');
+    expect(findCityByQuery('Denver', US_ROUTE)?.id).toBe('us-denver');
+    expect(findCityByQuery('Denver', ROUTE)).toBeNull();
+  });
+
+  it('runs its own full story with real clocks', () => {
+    // December 25, 04:00 UTC: New York, Washington, Miami, Atlanta, Detroit, Chicago, Nashville, New Orleans, Minneapolis and Dallas are here now.
+    const overview = getOverview(new Date(Date.UTC(2026, 11, 25, 4, 0)), US_ROUTE);
+    expect(overview.totalCount).toBe(20);
+    expect(overview.hereNow[0]?.city.id).toBe('us-new-york');
+    expect(headlineFor(overview)).toBe('Santa is in New York and 9 more cities right now.');
+    expect(overview.delivered).toHaveLength(0);
+    const late = getOverview(new Date(Date.UTC(2026, 11, 25, 15, 0)), US_ROUTE);
+    expect(late.deliveredCount).toBe(19);
+    expect(late.hereNow[0]?.city.id).toBe('us-honolulu');
+  });
+});
+
+describe('where the sleigh sits', () => {
+  it('holds the sleigh over the first here-now city, the one the headline names', () => {
+    const preview = getOverview(new Date(Date.UTC(2026, 11, 24, 20, 0)), ROUTE);
+    expect(headlineFor(preview)).toBe('Santa is in Tokyo and 5 more cities right now.');
+    const spot = sleighSpotFor(preview, null);
+    expect(spot.kind).toBe('here');
+    expect(spot.city?.id).toBe('tokyo');
+    expect(spot.caption).toBe('Sleigh is over Tokyo');
+  });
+
+  it('sends the sleigh to a picked city and names it in the caption', () => {
+    const preview = getOverview(new Date(Date.UTC(2026, 11, 24, 20, 0)), ROUTE);
+    const berlin = city('berlin');
+    const spot = sleighSpotFor(preview, berlin);
+    expect(spot.kind).toBe('selected');
+    expect(spot.city?.id).toBe('berlin');
+    expect(spot.caption).toBe('Sleigh flew to Berlin for you');
+  });
+
+  it('rests at the first stop off season, flies during the gap, and ends at the last stop', () => {
+    const off = sleighSpotFor(getOverview(new Date(Date.UTC(2026, 6, 1, 12, 0)), ROUTE), null);
+    expect(off.kind).toBe('rest');
+    expect(off.city?.id).toBe('north-pole');
+    expect(off.caption).toBe('Sleigh resting at the North Pole');
+
+    const gap = sleighSpotFor(getOverview(new Date(Date.UTC(2026, 11, 23, 20, 0)), ROUTE), null);
+    expect(gap.kind).toBe('flying');
+    expect(gap.city?.id).toBe('north-pole');
+    expect(gap.caption).toBe('Sleigh is flying to the North Pole');
+
+    const done = sleighSpotFor(getOverview(new Date(Date.UTC(2026, 11, 26, 17, 45)), ROUTE), null);
+    expect(done.kind).toBe('done');
+    expect(done.city?.id).toBe('honolulu');
+    expect(done.caption).toBe('Sleigh finished in Honolulu');
+  });
+
+  it('follows the United States route clocks too', () => {
+    const usa = sleighSpotFor(getOverview(new Date(Date.UTC(2026, 11, 25, 4, 0)), US_ROUTE), null);
+    expect(usa.kind).toBe('here');
+    expect(usa.city?.id).toBe('us-new-york');
+    expect(usa.caption).toBe('Sleigh is over New York');
   });
 });
 

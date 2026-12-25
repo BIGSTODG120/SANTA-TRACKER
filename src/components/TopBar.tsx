@@ -19,6 +19,7 @@ export default function TopBar({ soundOn, onToggleSound }: TopBarProps) {
           className="sound-toggle"
           onClick={onToggleSound}
           aria-pressed={soundOn}
+          aria-label={soundOn ? 'Sound on. Press to mute.' : 'Sound off. Press for music and bells.'}
           data-testid="sound-toggle"
         >
           <span aria-hidden="true">{soundOn ? '🔔' : '🔇'}</span>

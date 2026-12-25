@@ -6,6 +6,8 @@ dist
 *.tsbuildinfo
 playwright-report
 test-results
+data
+*.log
 .cloud-attachments
 .freebuff
 .DS_Store
