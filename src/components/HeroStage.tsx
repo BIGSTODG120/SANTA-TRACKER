@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import heroArt from '../assets/hero-art.jpg';
 import StarTrails from './StarTrails';
 import { ROUTES, ROUTE_IDS, type City, type RouteId } from '../data/cities';
@@ -63,6 +63,26 @@ function makeFlakes(): Flake[] {
 }
 
 /**
+ * If the 3D scene throws while loading or drawing, the stage falls back to the
+ * cover poster and the HTML controls keep working.
+ */
+class SceneBoundary extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFail();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
  * Full bleed stage. With WebGL and normal motion it shows the living 3D show
  * over Star Trails, with the BIGSTODG cover art as the loading poster. Without
  * WebGL, or with reduced motion, the cover art stays put and every control
@@ -98,14 +118,15 @@ export default function HeroStage({
   children,
 }: HeroStageProps) {
   const flakes = useMemo(() => makeFlakes(), []);
+  const [sceneFailed, setSceneFailed] = useState(false);
   const inSeason = overview.season.inSeason;
-  const mayLive = use3D && !reduced;
+  const mayLive = use3D && !reduced && !sceneFailed;
   const showScene = mayLive && sceneReady;
 
   return (
     <section
       id="top"
-      className={`hero-stage${use3D ? ' is-3d' : ' is-poster'}${showScene ? ' is-ready' : ''}${reduced ? ' is-reduced' : ''}`}
+      className={`hero-stage${mayLive ? ' is-3d' : ' is-poster'}${showScene ? ' is-ready' : ''}${reduced ? ' is-reduced' : ''}`}
       aria-labelledby="hero-title"
       data-testid="hero-stage"
     >
@@ -145,30 +166,7 @@ export default function HeroStage({
       </div>
 
       {mayLive && <div className="hero-veil" aria-hidden="true" />}
-      {mayLive && (
-        <div className="hero-scene" data-testid="hero-scene">
-          <Suspense fallback={null}>
-            <Scene3D
-              overview={overview}
-              cities={cities}
-              selectedId={selectedId}
-              currentCityId={currentCityId}
-              phase={phase}
-              gifts={gifts}
-              drops={drops}
-              skyCity={skyCity}
-              nowMs={nowMs}
-              snowBoost={snowHard}
-              chase={chase}
-              moving={moving}
-              resetSignal={resetSignal}
-              onSelect={onSelect}
-              onDropHere={onDropHere}
-              onReady={onReady}
-            />
-          </Suspense>
-        </div>
-      )}
+
       {showScene && (
         <p className="scene-caption" data-testid="santa-position">
           {spotCaption}
@@ -184,7 +182,7 @@ export default function HeroStage({
       <div className="hero-copy">
         <p className="kicker">
           <span className="kicker-line" aria-hidden="true" />
-          Dec 24 · {cities.length} cities · one sleigh
+          Live show · {cities.length} cities · one sleigh
         </p>
         <h1 id="hero-title" className="hero-title">
           Watch Santa cross a <em>living Earth.</em>
@@ -209,8 +207,7 @@ export default function HeroStage({
           ))}
         </div>
         <p className="hero-sub">
-          Santa never stops. He flies from city to city, drops presents on the town below and keeps
-          going. Tap a city and he flies there right now. Tap a town to drop a present.
+          Santa never stops. Tap a city to fly there, or tap a town to drop a present.
         </p>
         <p className="hero-honest" data-testid="honest-line">
           The sleigh is a story. Every clock here is the real local time.
@@ -218,19 +215,49 @@ export default function HeroStage({
         {mayLive ? (
           <p className="hero-note" data-testid="hero-note">
             {showScene
-              ? 'The camera follows the sleigh. Drag to look around, or press Reset view.'
+              ? 'Drag to look around. The camera follows the sleigh.'
               : 'Lighting the sky. The cover art holds the stage until the 3D world is ready.'}
           </p>
         ) : (
           <p className="hero-note" data-testid="poster-note">
             {reduced
               ? 'Reduced motion is on, so the world stays still. Press Play, pick a city or drop a present any time.'
-              : '3D needs WebGL. The cover art holds the stage. The clocks, presents and letters still work.'}
+              : sceneFailed
+                ? 'The 3D world stopped, so the cover art holds the stage. The clocks, presents and letters still work.'
+                : '3D needs WebGL. The cover art holds the stage. The clocks, presents and letters still work.'}
           </p>
         )}
       </div>
 
       {children}
+
+      {mayLive && (
+        <div className="hero-scene" data-testid="hero-scene">
+          <SceneBoundary onFail={() => setSceneFailed(true)}>
+            <Suspense fallback={null}>
+              <Scene3D
+                overview={overview}
+                cities={cities}
+                selectedId={selectedId}
+                currentCityId={currentCityId}
+                phase={phase}
+                gifts={gifts}
+                drops={drops}
+                skyCity={skyCity}
+                nowMs={nowMs}
+                snowBoost={snowHard}
+                chase={chase}
+                moving={moving}
+                resetSignal={resetSignal}
+                onSelect={onSelect}
+                onDropHere={onDropHere}
+                onReady={onReady}
+                onContextLost={() => setSceneFailed(true)}
+              />
+            </Suspense>
+          </SceneBoundary>
+        </div>
+      )}
 
       {showScene && (
         <div className="scene-controls" role="group" aria-label="3D scene controls" data-testid="scene-controls">

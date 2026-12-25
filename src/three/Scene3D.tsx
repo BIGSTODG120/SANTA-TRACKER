@@ -41,6 +41,8 @@ export interface Scene3DProps {
   onSelect: (id: string) => void;
   onDropHere: () => void;
   onReady: () => void;
+  /** Called when the browser loses the WebGL context, so the stage can show the poster. */
+  onContextLost?: () => void;
 }
 
 function defaultView(distance: number, compact: boolean): THREE.Vector3 {
@@ -48,10 +50,20 @@ function defaultView(distance: number, compact: boolean): THREE.Vector3 {
 }
 
 /** Counts rendered frames for the stage and for tests, and reports when the scene is live. */
-function FrameProbe({ onReady, nodeRef }: { onReady: () => void; nodeRef: RefObject<HTMLDivElement | null> }) {
+function FrameProbe({
+  onReady,
+  nodeRef,
+  active,
+}: {
+  onReady: () => void;
+  nodeRef: RefObject<HTMLDivElement | null>;
+  active: boolean;
+}) {
   const frames = useRef(0);
   const done = useRef(false);
   useFrame(() => {
+    // A frame already in flight when the tab hides still runs once. It does not count.
+    if (!active) return;
     frames.current += 1;
     if (nodeRef.current) nodeRef.current.dataset.frames = String(frames.current);
     if (!done.current && frames.current >= 4) {
@@ -289,7 +301,7 @@ function SceneContents({
         <Bloom intensity={0.36} luminanceThreshold={0.88} luminanceSmoothing={0.3} mipmapBlur radius={0.55} />
       </EffectComposer>
       <ResumeKick active={active} />
-      <FrameProbe onReady={onReady} nodeRef={stageRef} />
+      <FrameProbe onReady={onReady} nodeRef={stageRef} active={active} />
     </>
   );
 }
@@ -316,6 +328,7 @@ export default function Scene3D({
   onSelect,
   onDropHere,
   onReady,
+  onContextLost,
 }: Scene3DProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const hotspotRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -381,8 +394,15 @@ export default function Scene3D({
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.12;
           gl.setClearColor(0x000000, 0);
-          // Let the browser restore the GPU context after a tab sleep or driver reset.
-          gl.domElement.addEventListener('webglcontextlost', (event) => event.preventDefault(), false);
+          // Stop the default page error, then let the stage switch to the cover poster.
+          gl.domElement.addEventListener(
+            'webglcontextlost',
+            (event) => {
+              event.preventDefault();
+              onContextLost?.();
+            },
+            false,
+          );
         }}
       >
         <Suspense fallback={null}>
@@ -411,7 +431,7 @@ export default function Scene3D({
       </Canvas>
 
       <div className="hotspots" role="group" aria-label="Cities on the 3D globe">
-        {overview.states.map((state, index) => {
+        {overview.states.map((state) => {
           const city = state.city;
           const isSelected = selectedId === city.id;
           const isCurrent = currentCityId === city.id;
@@ -426,7 +446,7 @@ export default function Scene3D({
               className={`hotspot hotspot--${state.status}${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}`}
               onClick={() => onSelect(city.id)}
               aria-pressed={isSelected}
-              aria-label={`${index + 1} · ${city.name}${giftCount > 0 ? ` · ${giftWord}` : ''}. ${place}. ${isCurrent ? 'Santa is here now.' : STATUS_WORD[state.status] + '.'} Tap to fly there.`}
+              aria-label={`${city.name}${giftCount > 0 ? ` · ${giftWord}` : ''}. ${place}. ${isCurrent ? 'Santa is here now.' : STATUS_WORD[state.status] + '.'} Tap to fly there.`}
               data-testid={`beacon-${city.id}`}
             >
               <span className="hotspot-dot" aria-hidden="true" />
@@ -436,7 +456,7 @@ export default function Scene3D({
                 </span>
               )}
               <span className="hotspot-label" aria-hidden="true">
-                {index + 1} · {city.name}
+                {city.name}
                 {giftCount > 0 ? ` · ${giftWord}` : ''}
               </span>
             </button>

@@ -153,7 +153,6 @@ export default function App() {
   const presentRef = useRef(presentCount);
   const forNameRef = useRef(forName);
   const soundOnRef = useRef(soundOn);
-  const cityNameRef = useRef<Map<string, string>>(new Map());
   const dropKeyRef = useRef(0);
   const bannerKeyRef = useRef(0);
   const bannerTimer = useRef<number | null>(null);
@@ -267,11 +266,6 @@ export default function App() {
     return createShow(ids, 0);
   }, [show, cities]);
 
-  // Simple name lookup for the hot path.
-  const nameMap = useMemo(() => new Map(cities.map((city) => [city.id, city.name])), [cities]);
-  useEffect(() => {
-    cityNameRef.current = nameMap;
-  }, [nameMap]);
   useEffect(() => {
     showLiveRef.current = activeShow;
   }, [activeShow]);

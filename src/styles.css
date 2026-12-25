@@ -308,7 +308,7 @@ a {
   height: 100%;
   object-fit: cover;
   object-position: center 42%;
-  transition: opacity 900ms ease;
+  transition: opacity 350ms ease;
   z-index: 0;
 }
 
@@ -1878,6 +1878,9 @@ a {
 }
 
 .text-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 4px;
   border: 0;
   background: none;
@@ -1942,6 +1945,8 @@ a {
 }
 
 .wish-delete {
+  min-width: 44px;
+  min-height: 44px;
   padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid rgba(224, 51, 76, 0.45);
@@ -2846,10 +2851,6 @@ a {
     padding: 5px 12px;
   }
 
-  .topbar:has(.tap-hint) .topbar-inner {
-    padding-bottom: 34px;
-  }
-
   .wordmark-text {
     font-size: 0.82rem;
     letter-spacing: 0.12em;
@@ -3076,5 +3077,215 @@ a {
   .for-banner,
   .tap-hint {
     animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Pass 2 polish: reserved hint slot, stronger phone first screen.    */
+/* ------------------------------------------------------------------ */
+
+.hint-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+@media (min-width: 860px) {
+  /* Keep the deck and the drop on the left, clear of the globe on the right. */
+  .show-deck {
+    max-width: 600px;
+    margin: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Phone top bar: the hint lives in a fixed height slot, so it can vanish
+     after the first tap without moving the controls or the page below. */
+  .topbar-inner {
+    flex-wrap: wrap;
+    min-height: 0;
+    padding: 5px 12px 4px;
+    row-gap: 0;
+  }
+
+  .wordmark {
+    order: 1;
+  }
+
+  .topbar-actions {
+    display: contents;
+  }
+
+  .topbar-actions .sound-toggle {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .hint-slot {
+    order: 3;
+    flex: 0 0 100%;
+    height: 20px;
+  }
+
+  .tap-hint {
+    position: static;
+    padding: 1px 8px;
+    font-size: 0.68rem;
+    line-height: 1.3;
+    box-shadow: none;
+  }
+
+  .tap-hint::before {
+    display: none;
+  }
+
+  /* Phone order: copy, big cards (city, presents, local time), scene, buttons. */
+  .hero-stage {
+    padding: 8px 14px 0;
+  }
+
+  .kicker {
+    margin: 0 0 2px;
+  }
+
+  .hero-title {
+    margin: 0 0 4px;
+    font-size: clamp(1.4rem, 6.4vw, 1.95rem);
+  }
+
+  .route-switch {
+    margin: 0;
+  }
+
+  .hero-stage.is-3d .hero-now {
+    display: none;
+  }
+
+  .hero-stage.is-3d .hero-honest {
+    margin: 3px 0 0;
+    font-size: 0.66rem;
+    line-height: 1.25;
+  }
+
+  .deck-where,
+  .deck-when,
+  .deck-presents {
+    order: 2;
+    margin-top: 6px;
+    padding: 6px 9px 7px;
+    border-radius: 14px;
+  }
+
+  .deck-where {
+    grid-column: 1 / span 2;
+    grid-row: 2;
+  }
+
+  .deck-presents {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .deck-when {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 10px 5px;
+  }
+
+  .deck-when .deck-label {
+    margin: 0;
+  }
+
+  .deck-when .deck-place,
+  .deck-presents .deck-place {
+    display: none;
+  }
+
+  .deck-where .deck-city {
+    font-size: clamp(1.25rem, 6.4vw, 1.7rem);
+    line-height: 1.05;
+    overflow-wrap: anywhere;
+  }
+
+  .deck-where .deck-place {
+    margin-top: 1px;
+    font-size: 0.62rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .deck-when .deck-clock {
+    font-size: clamp(0.95rem, 4vw, 1.1rem);
+  }
+
+  .deck-presents .deck-count {
+    font-size: clamp(1.5rem, 7.4vw, 2rem);
+    line-height: 1;
+  }
+
+  .hero-stage .hero-scene {
+    order: 3;
+    grid-column: 1 / -1;
+    height: clamp(180px, 32svh, 340px);
+    margin: 6px -14px 0;
+  }
+
+  .deck-controls {
+    order: 4;
+  }
+
+  .deck-for {
+    order: 5;
+    margin-top: 7px;
+  }
+
+  .scene-caption {
+    order: 6;
+  }
+
+  .scene-controls {
+    order: 7;
+  }
+
+  /* Phone globe: one clean beacon label, never the current city by default. */
+  .hotspot.is-current .hotspot-label {
+    opacity: 0;
+  }
+
+  .hotspot.is-current:hover .hotspot-label,
+  .hotspot.is-current:focus-visible .hotspot-label,
+  .hotspot.is-current.is-selected .hotspot-label {
+    opacity: 1;
+  }
+}
+
+/* Narrow phones (320 wide): trim a few pixels so the buttons stay above the fold. */
+@media (max-width: 360px) {
+  .deck-where,
+  .deck-when,
+  .deck-presents {
+    margin-top: 4px;
+    padding: 4px 8px 5px;
+  }
+
+  .deck-when {
+    padding: 2px 8px 3px;
+  }
+
+  .hero-stage .hero-scene {
+    height: clamp(180px, 32svh, 340px);
+    margin-top: 4px;
+  }
+
+  .deck-controls {
+    margin-top: 5px;
+  }
+
+  .hero-title {
+    font-size: clamp(1.3rem, 6.2vw, 1.6rem);
   }
 }

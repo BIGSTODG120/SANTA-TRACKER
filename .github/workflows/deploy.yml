@@ -32,9 +32,12 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          BASE_PATH: /santa-tracker/
+          # Pages serves the site under the repo folder name (SANTA-TRACKER).
+          BASE_PATH: /${{ github.event.repository.name }}/
       - name: Unit tests
         run: npm test
+      - name: Local launcher check
+        run: npm run santa:check
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Upload static files

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { City } from '../data/cities';
 import {
   entryToCity,
@@ -27,6 +27,9 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const geoToken = useRef(0);
+  // A tap on Fly there or Find my city before the list arrives runs itself once the list loads.
+  const pendingRef = useRef<'submit' | 'locate' | null>(null);
+  const actionsRef = useRef({ submit: () => {}, locate: () => {} });
   const trimmed = query.trim();
   const results = useMemo(() => (index && trimmed.length >= 2 ? searchCityEntries(index, trimmed, 8) : []), [index, trimmed]);
 
@@ -39,11 +42,11 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
     setFeedback(message ?? `Santa is flying to ${city.name}, ${city.country}.`);
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitQuery = () => {
     if (!index) {
+      pendingRef.current = 'submit';
       onNeedIndex();
-      setFeedback('Getting the city list ready. Press Fly there again in a second.');
+      setFeedback('Getting the city list ready. Searching as soon as it arrives.');
       return;
     }
     if (trimmed.length < 2) {
@@ -57,10 +60,16 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
     pick(results[0]);
   };
 
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitQuery();
+  };
+
   const findMyCity = () => {
     if (!index) {
+      pendingRef.current = 'locate';
       onNeedIndex();
-      setFeedback('Getting the city list ready. Press Find my city again in a second.');
+      setFeedback('Getting the city list ready. Finding your city as soon as it arrives.');
       return;
     }
     if (!('geolocation' in navigator)) {
@@ -95,6 +104,19 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
     );
   };
 
+  // Keep the latest handlers in a ref so the list-arrived effect stays simple.
+  useEffect(() => {
+    actionsRef.current = { submit: submitQuery, locate: findMyCity };
+  });
+
+  useEffect(() => {
+    if (!index || !pendingRef.current) return;
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (pending === 'locate') actionsRef.current.locate();
+    else actionsRef.current.submit();
+  }, [index]);
+
   return (
     <div className="panel add-card" data-testid="city-search">
       <p className="panel-eyebrow">Any city on Earth</p>
@@ -122,10 +144,7 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
           }}
           maxLength={40}
           autoComplete="off"
-          role="combobox"
-          aria-expanded={results.length > 0}
-          aria-controls={results.length > 0 ? 'city-search-results' : undefined}
-          aria-describedby="add-city-feedback"
+          aria-describedby={results.length > 0 ? 'add-city-feedback city-search-results-label' : 'add-city-feedback'}
           data-testid="add-city-input"
         />
         <button type="submit" className="btn btn-primary" data-testid="add-city-button">
@@ -151,13 +170,14 @@ export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: C
         {feedback}
       </p>
       {results.length > 0 && (
-        <ul id="city-search-results" className="search-results" role="listbox" aria-label="Matching cities" data-testid="city-search-results">
+        <ul id="city-search-results" className="search-results" role="group" aria-labelledby="city-search-results-label" data-testid="city-search-results">
+          <li id="city-search-results-label" className="sr-only">
+            Matching cities. Pick one to fly there.
+          </li>
           {results.map((entry) => (
-            <li key={entry.slug} role="presentation">
+            <li key={entry.slug}>
               <button
                 type="button"
-                role="option"
-                aria-selected="false"
                 className="search-result"
                 onClick={() => pick(entry)}
                 data-testid={`city-result-${entry.slug}`}

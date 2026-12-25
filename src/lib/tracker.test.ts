@@ -120,7 +120,7 @@ describe('local clock rules', () => {
     expect(statusLabel('delivered', true)).toBe('Gifts delivered');
     expect(statusLabel('here-now', true)).toBe('Santa is here now');
     expect(statusLabel('on-the-way', true)).toBe('On the way');
-    expect(statusLabel('delivered', false)).toBe('Waiting for Christmas Eve');
+    expect(statusLabel('delivered', false)).toBe('Christmas is coming');
   });
 
   it('applies the rule on a local wall clock at every minute of the window edges', () => {
@@ -188,7 +188,7 @@ describe('overview and sleigh progress', () => {
     // A single here-now city reads as a plain sentence.
     const single = getOverview(new Date(Date.UTC(2026, 11, 23, 9, 0)), ROUTE);
     expect(single.season.inSeason).toBe(false);
-    expect(headlineFor(single)).toBe('Santa is resting. Christmas Eve is on its way.');
+    expect(headlineFor(single)).toBe('Christmas morning is on its way. The clocks here are real.');
     // Early on Christmas Eve, before any city reaches 22:00, the sleigh is still flying.
     expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 23, 20, 0)), ROUTE))).toBe('Christmas morning is heading to the North Pole.');
     // Grammar for a single companion city: December 24, 12:00 UTC has Auckland and Sydney here now.

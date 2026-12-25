@@ -326,7 +326,7 @@ export default function LeafletMap({ overview, onSelect, focus }: LeafletMapProp
         </p>
       )}
 
-      <div className="leaflet-map" ref={mapRef} data-testid="map-canvas" />
+      <div className="leaflet-map" ref={mapRef} role="region" aria-label="Map for the chosen city" data-testid="map-canvas" />
 
       <p className="map-credit">
         Tiles: OpenStreetMap contributors and Esri World Imagery. Search: Nominatim. Requests go to those

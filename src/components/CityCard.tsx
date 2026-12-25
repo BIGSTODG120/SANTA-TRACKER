@@ -62,7 +62,7 @@ export default function CityCard({ state, overview, stop, onDrop, onClose }: Cit
   const [attempt, setAttempt] = useState(0);
 
   return (
-    <div className="city-card" data-testid="city-card" aria-live="polite">
+    <div className="city-card" data-testid="city-card">
       <div className="city-card-head">
         <div>
           <p className="city-card-stop" data-testid="city-card-stop">

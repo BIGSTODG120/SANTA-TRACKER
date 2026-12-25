@@ -201,7 +201,7 @@ export function wherePhrase(city: City): string {
 /** One plain sentence for the hero, driven only by the data. */
 export function headlineFor(overview: Overview): string {
   if (!overview.season.inSeason) {
-    return 'Santa is resting. Christmas Eve is on its way.';
+    return 'Christmas morning is on its way. The clocks here are real.';
   }
   if (overview.hereNow.length > 0) {
     const first = overview.hereNow[0];
@@ -253,7 +253,7 @@ export function sleighSpotFor(overview: Overview, selectedCity: City | null): Sl
 
 /** Plain status label for kids. */
 export function statusLabel(status: CityStatus, inSeason: boolean): string {
-  if (!inSeason) return 'Waiting for Christmas Eve';
+  if (!inSeason) return 'Christmas is coming';
   if (status === 'delivered') return 'Gifts delivered';
   if (status === 'here-now') return 'Santa is here now';
   return 'On the way';

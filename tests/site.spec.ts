@@ -60,6 +60,9 @@ test.describe('SANTA TRACKER live show', () => {
     await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
     await expect(page.getByTestId('scene3d').locator('canvas')).toBeVisible();
 
+    // The show opens in the drop phase, so a present lands in the first seconds.
+    await expect.poll(() => presentCount(page), { timeout: 3000 }).toBeGreaterThan(0);
+
     const startState = (await page.getByTestId('show-state').textContent()) ?? '';
     const startCount = await presentCount(page);
     const frames0 = Number((await page.getByTestId('scene3d').getAttribute('data-frames')) ?? '0');
@@ -79,6 +82,17 @@ test.describe('SANTA TRACKER live show', () => {
     // Gifts stay on the globe: hotspots report presents dropped at the cities.
     const giftsText = await page.locator('.hotspots').textContent();
     expect(giftsText).toMatch(/\d+ gifts?/);
+
+    // Keyboard and screen reader order: the show controls come before the globe beacons.
+    const order = await page.evaluate(() => {
+      const all = Array.from(document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea'));
+      return {
+        play: all.findIndex((el) => el.dataset.testid === 'play-toggle'),
+        hotspot: all.findIndex((el) => el.classList.contains('hotspot')),
+      };
+    });
+    expect(order.play).toBeGreaterThan(-1);
+    expect(order.hotspot).toBeGreaterThan(order.play);
     expect(errors).toEqual([]);
   });
 
@@ -402,12 +416,19 @@ test.describe('SANTA TRACKER live show', () => {
       const dropBox = await inFirstScreen('drop-present');
       await inFirstScreen('sound-toggle');
       await inFirstScreen('route-world');
+      await inFirstScreen('show-city');
+      await inFirstScreen('present-count');
       const sceneBox = await inFirstScreen('hero-scene');
       expect(playBox!.height).toBeGreaterThanOrEqual(48);
       expect(snowBox!.height).toBeGreaterThanOrEqual(48);
       expect(dropBox!.height).toBeGreaterThanOrEqual(48);
       expect(sceneBox!.height).toBeGreaterThanOrEqual(180);
+      // The city name is big enough to read in the first seconds, and the count is climbing.
+      const citySize = parseFloat((await page.getByTestId('show-city').evaluate((el) => getComputedStyle(el).fontSize)) ?? '0');
+      expect(citySize).toBeGreaterThanOrEqual(19);
+      await expect.poll(() => presentCount(page), { timeout: 3000 }).toBeGreaterThan(0);
       await expect(page.getByTestId('tap-hint')).toBeVisible();
+      await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/);
       await expectNoOverflow(page);
       const phoneAxe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -417,12 +438,35 @@ test.describe('SANTA TRACKER live show', () => {
         .join(', ');
       expect(phoneSummary, `axe at ${size.width} wide with the sound hint`).toBe('');
 
+      // Zero layout shift: record the top bar, the buttons and the scene before the first tap.
+      const topbarBefore = await page.locator('.topbar').boundingBox();
+      const routeBefore = await page.getByTestId('route-world').boundingBox();
+
       // One tap wakes the sound, and the hint goes away for good.
       await page.getByTestId('play-toggle').click();
       await expect(page.getByTestId('tap-hint')).toHaveCount(0);
       await expect(page.getByTestId('sound-toggle')).toHaveAttribute('aria-pressed', 'true');
+      // Park the pointer off the buttons and return to the top, so only layout changes count.
+      await page.mouse.move(2, 2);
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(300);
       await expect(page.getByTestId('tap-hint')).toHaveCount(0);
+
+      // The reserved hint slot keeps every pixel in place after the hint is gone.
+      const topbarAfter = await page.locator('.topbar').boundingBox();
+      const playAfter = await page.getByTestId('play-toggle').boundingBox();
+      const snowAfter = await page.getByTestId('make-snow').boundingBox();
+      const dropAfter = await page.getByTestId('drop-present').boundingBox();
+      const routeAfter = await page.getByTestId('route-world').boundingBox();
+      const sceneAfter = await page.getByTestId('hero-scene').boundingBox();
+      const where = `zero shift at ${size.width} wide`;
+      expect(Math.abs(topbarAfter!.height - topbarBefore!.height), `${where}: top bar height`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(playAfter!.y - playBox!.y), `${where}: Play button y`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(snowAfter!.y - snowBox!.y), `${where}: Snow button y`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(dropAfter!.y - dropBox!.y), `${where}: Drop button y`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(routeAfter!.y - routeBefore!.y), `${where}: route button y`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(sceneAfter!.y - sceneBox!.y), `${where}: scene y`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(sceneAfter!.height - sceneBox!.height), `${where}: scene height`).toBeLessThanOrEqual(0.5);
     }
     expect(errors).toEqual([]);
   });

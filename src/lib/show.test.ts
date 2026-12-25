@@ -33,64 +33,54 @@ function run(state: ShowState, totalMs: number, stepMs = 100): { state: ShowStat
 }
 
 describe('show state machine', () => {
-  it('opens flying toward the first city and never sits still', () => {
+  it('opens dropping presents on the first city and never sits still', () => {
     const start = createShow(ORDER);
-    expect(start.phase).toBe('fly');
+    expect(start.phase).toBe('drop');
     expect(showCityId(start)).toBe('auckland');
     const first = stepShow(start, 16);
     expect(first.state.elapsed).toBeGreaterThan(0);
+    // A gift leaves the sleigh inside the first second.
+    const early = stepShow(start, 500);
+    expect(early.events.some((e) => e.type === 'drop' && e.cityId === 'auckland')).toBe(true);
     expect(phaseDuration('fly')).toBe(FLY_MS);
     expect(phaseDuration('drop')).toBe(DROP_MS);
     expect(phaseDuration('cheer')).toBe(CHEER_MS);
   });
 
-  it('reaches the first city after the fly time and drops three presents', () => {
+  it('drops three presents at the first city, then flies to the next one', () => {
     const start = createShow(ORDER);
-    let state = start;
-    const events: ShowEvent[] = [];
-    let t = 0;
-    while (t < FLY_MS) {
-      const step = stepShow(state, 50);
-      state = step.state;
-      events.push(...step.events);
-      t += 50;
-    }
-    expect(events.filter((e) => e.type === 'arrive').map((e) => e.cityId)).toEqual(['auckland']);
-    expect(state.phase).toBe('drop');
-    let drops = events.filter((e) => e.type === 'drop');
-    t = 0;
-    while (t < DROP_MS) {
-      const step = stepShow(state, 50);
-      state = step.state;
-      drops = drops.concat(step.events.filter((e) => e.type === 'drop'));
-      t += 50;
-    }
+    const { events, state } = run(start, DROP_MS + CHEER_MS + FLY_MS + 100, 50);
+    const drops = events.filter((e) => e.type === 'drop');
     expect(drops).toHaveLength(DROPS_PER_STOP);
     expect(drops.every((e) => e.cityId === 'auckland')).toBe(true);
     expect(drops.map((e) => e.present)).toEqual([1, 2, 3]);
-    expect(state.phase).not.toBe('drop');
+    expect(events.filter((e) => e.type === 'depart').map((e) => e.cityId)).toEqual(['auckland']);
+    expect(events.filter((e) => e.type === 'arrive').map((e) => e.cityId)).toEqual(['sydney']);
+    expect(state.phase).toBe('drop');
+    expect(showCityId(state)).toBe('sydney');
   });
 
   it('never dead ends and never picks the same city twice in a row over an hour of show', () => {
     const { state, events, snapshots } = run(createShow(ORDER), 60 * 60 * 1000, 100);
     expect(snapshots).toHaveLength(36_000);
     expect(state.dropped).toBeGreaterThan(1500);
-    expect(state.visits).toBe(580);
+    expect(state.visits).toBe(581);
     const arrive = events.filter((e) => e.type === 'arrive').map((e) => e.cityId);
     const depart = events.filter((e) => e.type === 'depart').map((e) => e.cityId);
     expect(arrive.length).toBeGreaterThan(500);
     for (let i = 1; i < arrive.length; i += 1) {
       expect(arrive[i]).not.toBe(arrive[i - 1]);
     }
-    // Every departure matches the visit it ended, and the very next arrival is a different city.
-    expect(depart).toEqual(arrive.slice(0, depart.length));
-    for (let i = 0; i + 1 < arrive.length; i += 1) {
-      expect(arrive[i + 1]).not.toBe(arrive[i]);
+    // Every departure starts a flight, and the very next arrival is that next city.
+    expect(depart[0]).toBe('auckland');
+    expect(depart.slice(1)).toEqual(arrive);
+    for (let i = 0; i + 1 < depart.length; i += 1) {
+      expect(depart[i + 1]).not.toBe(depart[i]);
     }
     // The route wraps around and visits every city many times.
     for (const id of ORDER) expect(arrive.filter((city) => city === id).length).toBeGreaterThan(50);
-    // Events come in a strict repeating pattern: arrive, drop, drop, drop, depart.
-    const pattern = ['arrive', 'drop', 'drop', 'drop', 'depart'];
+    // Events come in a strict repeating pattern: drop, drop, drop, depart, arrive.
+    const pattern = ['drop', 'drop', 'drop', 'depart', 'arrive'];
     for (let i = 0; i < 25; i += 1) expect(events[i].type).toBe(pattern[i % pattern.length]);
   });
 
@@ -118,18 +108,23 @@ describe('show state machine', () => {
     expect(huge.state.elapsed).toBe(MAX_STEP_MS);
     expect(huge.state).not.toEqual(start);
     const nextStep = stepShow(huge.state, 10 * 60 * 1000);
-    expect(nextStep.events.some((e) => e.type === 'arrive')).toBe(true);
+    expect(nextStep.events.some((e) => e.type === 'depart')).toBe(true);
     expect(nextStep.state.dropped).toBeGreaterThan(0);
+    // Each call is capped, so the arrival comes on a later call.
+    const thirdStep = stepShow(nextStep.state, 3000);
+    expect(thirdStep.events.some((e) => e.type === 'arrive')).toBe(false);
+    const fourthStep = stepShow(thirdStep.state, 3000);
+    expect(fourthStep.events.some((e) => e.type === 'arrive')).toBe(true);
     const fast = run(createShow(ORDER), 30_000, 2000);
     expect(fast.state.visits).toBeGreaterThan(1);
   });
 
   it('wraps around the end of the route and stays on a single city route without crashing', () => {
     const end = createShow(ORDER, ORDER.length - 1);
-    const { events } = run(end, 12_000, 100);
+    const { events } = run(end, 15_000, 100);
     const arrive = events.filter((e) => e.type === 'arrive').map((e) => e.cityId);
-    expect(arrive[0]).toBe('honolulu');
-    expect(arrive[1]).toBe('auckland');
+    expect(arrive[0]).toBe('auckland');
+    expect(arrive[1]).toBe('sydney');
     expect(nextIndex(ORDER, ORDER.length - 1)).toBe(0);
 
     const solo = run(createShow(['tokyo']), 20_000, 100);
@@ -164,7 +159,9 @@ describe('show state machine', () => {
     const cycle = FLY_MS + DROP_MS + CHEER_MS;
     const { state } = run(createShow(ORDER), cycle * 10, 25);
     expect(state.visits).toBe(10);
-    expect(state.phase).toBe('fly');
+    // Ten full visits land exactly as the sleigh arrives at stop eleven.
+    expect(state.phase).toBe('drop');
+    expect(state.elapsed).toBe(0);
     expect(state.index).toBe((ORDER.length % ORDER.length + 10) % ORDER.length);
     expect(state.dropped).toBe(10 * DROPS_PER_STOP);
   });

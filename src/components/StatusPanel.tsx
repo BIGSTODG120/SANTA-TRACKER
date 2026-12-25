@@ -28,7 +28,7 @@ export default function StatusPanel({
       <div className="panel now-card">
         <p className="panel-eyebrow">Status right now</p>
         <h2 id="santa-now-title" className="now-title" data-testid="now-title">
-          {!inSeason && 'Santa is resting.'}
+          {!inSeason && 'The big night is almost here.'}
           {inSeason && hereNow.length > 0 && (
             <>
               Santa is <span className="gold">{wherePhrase(hereNow[0].city)}</span>

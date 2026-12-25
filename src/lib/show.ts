@@ -59,14 +59,17 @@ export function phaseDuration(phase: ShowPhase): number {
   return CHEER_MS;
 }
 
-/** Start the show flying toward the first city. */
+/**
+ * Start the show dropping presents on the first city. A kid sees a gift fall
+ * within the first second instead of waiting for the first flight.
+ */
 export function createShow(order: readonly string[], startIndex = 0): ShowState {
   const clean = order.filter((id) => typeof id === 'string' && id.length > 0);
   if (clean.length === 0) {
     return { order: [], index: 0, phase: 'fly', elapsed: 0, phaseDrops: 0, dropped: 0, lastCityId: null, visits: 0 };
   }
   const start = ((Math.floor(startIndex) % clean.length) + clean.length) % clean.length;
-  return { order: clean, index: start, phase: 'fly', elapsed: 0, phaseDrops: 0, dropped: 0, lastCityId: null, visits: 0 };
+  return { order: clean, index: start, phase: 'drop', elapsed: 0, phaseDrops: 0, dropped: 0, lastCityId: null, visits: 0 };
 }
 
 /** The city the sleigh is heading to, dropping on or leaving right now. */

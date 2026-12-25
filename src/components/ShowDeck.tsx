@@ -89,7 +89,7 @@ export default function ShowDeck({
 
       <div className="deck-for">
         <label className="deck-label" htmlFor="for-input">
-          Who is this for?
+          Who gets a present?
         </label>
         <input
           id="for-input"

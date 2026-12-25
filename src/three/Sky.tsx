@@ -173,6 +173,7 @@ function AuroraRibbon({
   useFrame(({ clock }) => {
     material.uniforms.uTime.value = clock.elapsedTime;
   });
+  useEffect(() => () => material.dispose(), [material]);
   return (
     <mesh position={position} rotation={rotation} scale={scale} material={material} frustumCulled={false}>
       <planeGeometry args={[13, 3.4, 96, 12]} />
@@ -299,6 +300,7 @@ function Snow3D({ boost }: { boost: boolean }) {
       }),
     [],
   );
+  useEffect(() => () => material.dispose(), [material]);
   useFrame(({ clock }, delta) => {
     const mesh = meshRef.current;
     if (!mesh) return;

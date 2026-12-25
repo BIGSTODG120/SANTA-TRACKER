@@ -104,7 +104,7 @@ describe('buildPins', () => {
     const pins = buildPins(getOverview(OFF_SEASON, ROUTE));
     for (const pin of pins) {
       expect(pin.status).toBe('rest');
-      expect(pin.statusLabel).toBe('Waiting for Christmas Eve');
+      expect(pin.statusLabel).toBe('Christmas is coming');
     }
   });
 
