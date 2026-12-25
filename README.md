@@ -122,7 +122,7 @@ Run on the delivered revision on the owner's Windows machine (Node v26.15.1, npm
 | `npm run typecheck` | Pass, exit 0, no output. |
 | `npm run lint` | Pass, exit 0, no output. |
 | `npm test` | Pass, 1 test file, 29 tests, 29 passed. |
-| `npm run check:copy` | Pass, 21 files, 1206 text segments, 0 issues. |
+| `npm run check:copy` | Pass, 21 files, 1209 text segments, 0 issues. |
 | `npm run build` | Pass. `index.html` 1.52 kB (gzip 0.70 kB), CSS 27.49 kB (gzip 6.70 kB), JS 266.27 kB (gzip 83.30 kB), hero image 109.82 kB. Build time 0.63 s. |
 | `npm run test:e2e` | Pass, 24 tests, 24 passed (12 per viewport: 1280 by 900 desktop and Pixel 7 mobile). Includes 2 screenshot tests. |
 
