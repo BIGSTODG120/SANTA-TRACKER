@@ -184,16 +184,16 @@ describe('overview and sleigh progress', () => {
     expect(overview.delivered.map((s) => s.city.id)).toContain('tokyo');
     expect(overview.onTheWay.map((s) => s.city.id)).toContain('honolulu');
     // At 03:00 UTC on December 25 the North Pole sits in the here-now window and leads the route.
-    expect(headlineFor(overview)).toBe('Santa is at the North Pole and 7 more cities right now.');
+    expect(headlineFor(overview)).toBe('Christmas morning is already at the North Pole and in 7 more cities.');
     // A single here-now city reads as a plain sentence.
     const single = getOverview(new Date(Date.UTC(2026, 11, 23, 9, 0)), ROUTE);
     expect(single.season.inSeason).toBe(false);
     expect(headlineFor(single)).toBe('Santa is resting. Christmas Eve is on its way.');
     // Early on Christmas Eve, before any city reaches 22:00, the sleigh is still flying.
-    expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 23, 20, 0)), ROUTE))).toBe('Santa is flying to the North Pole.');
+    expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 23, 20, 0)), ROUTE))).toBe('Christmas morning is heading to the North Pole.');
     // Grammar for a single companion city: December 24, 12:00 UTC has Auckland and Sydney here now.
     expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 24, 12, 0)), ROUTE))).toBe(
-      'Santa is in Auckland and 1 more city right now.',
+      'Christmas morning is already in Auckland and in 1 more city.',
     );
   });
 
@@ -204,7 +204,7 @@ describe('overview and sleigh progress', () => {
     const end = getOverview(new Date(seasonEndUtc(2026).getTime() - 60_000), ROUTE);
     expect(end.deliveredCount).toBe(20);
     expect(end.progress).toBe(19);
-    expect(headlineFor(end)).toBe('Santa delivered to every city on this route.');
+    expect(headlineFor(end)).toBe('Christmas morning has reached every city on this route.');
   });
 
   it('moves the sleigh west with Christmas and never backward', () => {
@@ -335,7 +335,7 @@ describe('United States route', () => {
     const overview = getOverview(new Date(Date.UTC(2026, 11, 25, 4, 0)), US_ROUTE);
     expect(overview.totalCount).toBe(20);
     expect(overview.hereNow[0]?.city.id).toBe('us-new-york');
-    expect(headlineFor(overview)).toBe('Santa is in New York and 9 more cities right now.');
+    expect(headlineFor(overview)).toBe('Christmas morning is already in New York and in 9 more cities.');
     expect(overview.delivered).toHaveLength(0);
     const late = getOverview(new Date(Date.UTC(2026, 11, 25, 15, 0)), US_ROUTE);
     expect(late.deliveredCount).toBe(19);
@@ -346,7 +346,7 @@ describe('United States route', () => {
 describe('where the sleigh sits', () => {
   it('holds the sleigh over the first here-now city, the one the headline names', () => {
     const preview = getOverview(new Date(Date.UTC(2026, 11, 24, 20, 0)), ROUTE);
-    expect(headlineFor(preview)).toBe('Santa is in Tokyo and 5 more cities right now.');
+    expect(headlineFor(preview)).toBe('Christmas morning is already in Tokyo and in 5 more cities.');
     const spot = sleighSpotFor(preview, null);
     expect(spot.kind).toBe('here');
     expect(spot.city?.id).toBe('tokyo');

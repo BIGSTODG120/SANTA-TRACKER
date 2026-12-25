@@ -245,6 +245,13 @@ function Moon({ position, phase, waxing }: { position: [number, number, number];
     material.uniforms.uCosElong.value = Math.cos(phase * Math.PI * 2);
     material.uniforms.uSide.value = waxing ? 1 : -1;
   }, [material, phase, waxing]);
+  useEffect(
+    () => () => {
+      glow.dispose();
+      material.dispose();
+    },
+    [glow, material],
+  );
   return (
     <group position={position} data-testid="moon-phase">
       <mesh material={material}>

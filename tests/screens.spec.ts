@@ -88,6 +88,20 @@ test('capture the show screenshots for the repo', async ({ page }, testInfo) => 
   await page.screenshot({ path: `${OUT}/${prefix}-08-full.jpg`, fullPage: true, ...JPEG });
 });
 
+test('capture the phone first screen at 390 and 320 wide', async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const size of [
+    { width: 390, height: 844, name: 'phone-390' },
+    { width: 320, height: 568, name: 'phone-320' },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto('./');
+    await page.waitForSelector('.hero-stage.is-ready', { timeout: 25_000 });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `${OUT}/${size.name}-first-screen.jpg`, ...JPEG });
+  }
+});
+
 test.describe('reduced motion screenshot', () => {
   test.use({ reducedMotion: 'reduce' });
 

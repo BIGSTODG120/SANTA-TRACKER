@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import type { City } from '../data/cities';
 import {
   entryToCity,
@@ -12,22 +12,27 @@ import { formatKm } from '../lib/geo';
 interface CitySearchProps {
   index: CityIndex | null;
   onPick: (city: City) => void;
+  onNeedIndex: () => void;
   extraCount: number;
 }
 
 /**
  * Search every city over 50,000 people, or press Find my city to pick the
  * nearest one from the local index. The browser geolocation result stays in
- * this tab and no reverse geocode request is made.
+ * this tab and no reverse geocode request is made. The city list loads the
+ * first time someone searches or asks for a city, so the show starts light.
  */
-export default function CitySearch({ index, onPick, extraCount }: CitySearchProps) {
+export default function CitySearch({ index, onPick, onNeedIndex, extraCount }: CitySearchProps) {
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const geoToken = useRef(0);
   const trimmed = query.trim();
   const results = useMemo(() => (index && trimmed.length >= 2 ? searchCityEntries(index, trimmed, 8) : []), [index, trimmed]);
 
   const pick = (entry: CityIndexEntry, message?: string) => {
+    geoToken.current += 1;
+    setBusy(false);
     const city = entryToCity(entry);
     onPick(city);
     setQuery('');
@@ -37,7 +42,8 @@ export default function CitySearch({ index, onPick, extraCount }: CitySearchProp
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!index) {
-      setFeedback('The city index is still loading.');
+      onNeedIndex();
+      setFeedback('Getting the city list ready. Press Fly there again in a second.');
       return;
     }
     if (trimmed.length < 2) {
@@ -53,17 +59,21 @@ export default function CitySearch({ index, onPick, extraCount }: CitySearchProp
 
   const findMyCity = () => {
     if (!index) {
-      setFeedback('The city index is still loading.');
+      onNeedIndex();
+      setFeedback('Getting the city list ready. Press Find my city again in a second.');
       return;
     }
     if (!('geolocation' in navigator)) {
       setFeedback('This browser does not share location. Search for a city by name instead.');
       return;
     }
+    const token = geoToken.current + 1;
+    geoToken.current = token;
     setBusy(true);
     setFeedback('Asking your browser for your location...');
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (geoToken.current !== token) return;
         setBusy(false);
         const near = nearestCityEntry(index, position.coords.latitude, position.coords.longitude);
         if (!near) {
@@ -73,6 +83,7 @@ export default function CitySearch({ index, onPick, extraCount }: CitySearchProp
         pick(near.entry, `Nearest city: ${near.entry.name}, ${formatKm(near.km)} away. It joined the route with its real local clock.`);
       },
       (error) => {
+        if (geoToken.current !== token) return;
         setBusy(false);
         setFeedback(
           error.code === error.PERMISSION_DENIED
@@ -104,12 +115,16 @@ export default function CitySearch({ index, onPick, extraCount }: CitySearchProp
           type="text"
           placeholder="Try Tokyo, Paris or your town"
           value={query}
-          onChange={(event) => setQuery(event.target.value.slice(0, 40))}
+          onFocus={onNeedIndex}
+          onChange={(event) => {
+            setQuery(event.target.value.slice(0, 40));
+            onNeedIndex();
+          }}
           maxLength={40}
           autoComplete="off"
           role="combobox"
           aria-expanded={results.length > 0}
-          aria-controls="city-search-results"
+          aria-controls={results.length > 0 ? 'city-search-results' : undefined}
           aria-describedby="add-city-feedback"
           data-testid="add-city-input"
         />

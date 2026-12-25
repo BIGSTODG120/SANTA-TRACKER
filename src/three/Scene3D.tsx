@@ -7,7 +7,6 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { City } from '../data/cities';
 import type { CityStatus, Overview } from '../lib/tracker';
 import type { ShowPhase } from '../lib/show';
-import { formatClock } from '../lib/format';
 import {
   GLOBE_RADIUS,
   buildRouteSamples,
@@ -80,6 +79,7 @@ function HotspotSync({ hotspotRefs, cities }: { hotspotRefs: RefObject<Map<strin
       vec: new THREE.Vector3(),
       normal: new THREE.Vector3(),
       camDir: new THREE.Vector3(),
+      last: [] as string[],
       dirs: cities.map((city) => {
         const v = latLonToVector3(city.lat, city.lon, 1);
         return new THREE.Vector3(v.x, v.y, v.z).normalize();
@@ -101,6 +101,9 @@ function HotspotSync({ hotspotRefs, cities }: { hotspotRefs: RefObject<Map<strin
       const x = (work.vec.x * 0.5 + 0.5) * size.width;
       const y = (-work.vec.y * 0.5 + 0.5) * size.height;
       const visible = facing > 0.1;
+      const key = `${x.toFixed(1)}|${y.toFixed(1)}|${visible ? '1' : '0'}`;
+      if (work.last[i] === key) continue;
+      work.last[i] = key;
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
       el.style.opacity = visible ? '1' : '0';
       el.style.pointerEvents = visible ? 'auto' : 'none';
@@ -378,6 +381,8 @@ export default function Scene3D({
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.12;
           gl.setClearColor(0x000000, 0);
+          // Let the browser restore the GPU context after a tab sleep or driver reset.
+          gl.domElement.addEventListener('webglcontextlost', (event) => event.preventDefault(), false);
         }}
       >
         <Suspense fallback={null}>
@@ -411,6 +416,7 @@ export default function Scene3D({
           const isSelected = selectedId === city.id;
           const isCurrent = currentCityId === city.id;
           const giftCount = gifts[city.id] ?? 0;
+          const giftWord = `${giftCount} ${giftCount === 1 ? 'gift' : 'gifts'}`;
           const place = city.region ? `${city.name}, ${city.region}` : `${city.name}, ${city.country}`;
           return (
             <button
@@ -420,7 +426,7 @@ export default function Scene3D({
               className={`hotspot hotspot--${state.status}${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}`}
               onClick={() => onSelect(city.id)}
               aria-pressed={isSelected}
-              aria-label={`${index + 1} · ${city.name}${giftCount > 0 ? ` · ${giftCount} gifts` : ''}. ${place}. ${isCurrent ? 'Santa is here now.' : STATUS_WORD[state.status] + '.'} Local time ${formatClock(overview.now, city.timeZone)}. Tap to fly there.`}
+              aria-label={`${index + 1} · ${city.name}${giftCount > 0 ? ` · ${giftWord}` : ''}. ${place}. ${isCurrent ? 'Santa is here now.' : STATUS_WORD[state.status] + '.'} Tap to fly there.`}
               data-testid={`beacon-${city.id}`}
             >
               <span className="hotspot-dot" aria-hidden="true" />
@@ -431,7 +437,7 @@ export default function Scene3D({
               )}
               <span className="hotspot-label" aria-hidden="true">
                 {index + 1} · {city.name}
-                {giftCount > 0 ? ` · ${giftCount} gifts` : ''}
+                {giftCount > 0 ? ` · ${giftWord}` : ''}
               </span>
             </button>
           );

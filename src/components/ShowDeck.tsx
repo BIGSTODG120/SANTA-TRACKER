@@ -6,6 +6,7 @@ interface ShowDeckProps {
   statusText: string;
   presentCount: number;
   playing: boolean;
+  calm: boolean;
   onTogglePlay: () => void;
   onMakeSnow: () => void;
   snowHard: boolean;
@@ -23,6 +24,7 @@ export default function ShowDeck({
   statusText,
   presentCount,
   playing,
+  calm,
   onTogglePlay,
   onMakeSnow,
   snowHard,
@@ -55,7 +57,7 @@ export default function ShowDeck({
         <p className="deck-count" data-testid="present-count">
           {presentCount.toLocaleString('en-US')}
         </p>
-        <p className="deck-place">Counted all day on this device</p>
+        <p className="deck-place">Every present Santa drops today</p>
       </div>
 
       <div className="deck-controls">
@@ -77,7 +79,7 @@ export default function ShowDeck({
           data-testid="make-snow"
         >
           <span aria-hidden="true">❄</span>
-          <span>{snowHard ? 'Snowing hard!' : 'Make it snow'}</span>
+          <span>{snowHard ? (calm ? 'Snow stays calm' : 'Snowing hard!') : 'Make it snow'}</span>
         </button>
         <button type="button" className="btn btn-ghost deck-big" onClick={onDropPresent} data-testid="drop-present">
           <span aria-hidden="true">🎁</span>

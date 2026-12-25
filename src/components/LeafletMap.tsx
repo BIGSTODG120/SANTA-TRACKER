@@ -233,8 +233,10 @@ export default function LeafletMap({ overview, onSelect, focus }: LeafletMapProp
       if ((error as Error).name === 'AbortError') return;
       setMapMsg('Search failed. Check your connection and try again.');
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setSearchBusy(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSearchBusy(false);
+      }
     }
   };
 

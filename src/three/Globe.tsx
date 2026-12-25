@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
@@ -325,33 +325,59 @@ function Village({ cheer, onDropHere }: { cheer: boolean; onDropHere: () => void
   );
 }
 
-const GIFT_MATS = [MAT.giftRed, MAT.giftGreen, MAT.giftBlue, MAT.giftRed] as const;
+const PILE_MAX = 14;
+const PILE_COLORS = ['#d7263d', '#1f9a63', '#3d6df0', '#d7263d'].map((color) => new THREE.Color(color));
+const PILE_GEO = new THREE.BoxGeometry(1, 1, 1);
+const PILE_BOX_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.4,
+  metalness: 0.1,
+  emissive: '#3a1c08',
+  emissiveIntensity: 0.35,
+});
 
-/** Pile of dropped presents in the town, capped so it stays readable. */
+/** Pile of dropped presents in the town, capped so it stays readable. Three draw calls per town. */
 function GiftPile({ count }: { count: number }) {
-  const shown = Math.min(count, 14);
-  const items = [];
-  for (let i = 0; i < shown; i += 1) {
-    const row = Math.floor(i / 4);
-    const col = i % 4;
-    const x = (col - 1.5) * 0.027 + (row % 2 ? 0.012 : 0);
-    const y = 0.012 + row * 0.024;
-    const z = 0.045 + row * 0.022;
-    items.push(
-      <group key={i} position={[x, y, z]} rotation={[0, (i * 37 * Math.PI) / 180, 0]}>
-        <mesh material={GIFT_MATS[i % GIFT_MATS.length]}>
-          <boxGeometry args={[0.022, 0.02, 0.022]} />
-        </mesh>
-        <mesh material={MAT.giftWrap}>
-          <boxGeometry args={[0.023, 0.005, 0.023]} />
-        </mesh>
-        <mesh material={MAT.giftWrap}>
-          <boxGeometry args={[0.005, 0.021, 0.023]} />
-        </mesh>
-      </group>,
-    );
-  }
-  return <group>{items}</group>;
+  const shown = Math.min(count, PILE_MAX);
+  const boxes = useRef<THREE.InstancedMesh>(null);
+  const wrapsFlat = useRef<THREE.InstancedMesh>(null);
+  const wrapsTall = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    const dummy = new THREE.Object3D();
+    const sizes: Array<[number, number, number]> = [
+      [0.022, 0.02, 0.022],
+      [0.023, 0.005, 0.023],
+      [0.005, 0.021, 0.023],
+    ];
+    for (let i = 0; i < PILE_MAX; i += 1) {
+      const row = Math.floor(i / 4);
+      const col = i % 4;
+      dummy.position.set((col - 1.5) * 0.027 + (row % 2 ? 0.012 : 0), 0.012 + row * 0.024, 0.045 + row * 0.022);
+      dummy.rotation.set(0, (i * 37 * Math.PI) / 180, 0);
+      [boxes.current, wrapsFlat.current, wrapsTall.current].forEach((mesh, layer) => {
+        if (!mesh) return;
+        dummy.scale.set(...sizes[layer]);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        if (layer === 0) mesh.setColorAt(i, PILE_COLORS[i % PILE_COLORS.length]);
+      });
+    }
+    [boxes.current, wrapsFlat.current, wrapsTall.current].forEach((mesh) => {
+      if (!mesh) return;
+      mesh.count = shown;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
+  }, [shown]);
+
+  return (
+    <group>
+      <instancedMesh ref={boxes} args={[PILE_GEO, PILE_BOX_MAT, PILE_MAX]} frustumCulled={false} />
+      <instancedMesh ref={wrapsFlat} args={[PILE_GEO, MAT.giftWrap, PILE_MAX]} frustumCulled={false} />
+      <instancedMesh ref={wrapsTall} args={[PILE_GEO, MAT.giftWrap, PILE_MAX]} frustumCulled={false} />
+    </group>
+  );
 }
 
 const LAND_AT = 0.62;
@@ -360,8 +386,12 @@ const LAND_AT = 0.62;
 function FallingGift({ seed }: { seed: number }) {
   const ref = useRef<THREE.Group>(null);
   const sparkRef = useRef<THREE.Group>(null);
-  const start = useRef<number | null>(null);
-  const startOffset = useMemo(() => ({ x: ((seed * 13) % 5) * 0.006 - 0.012, z: ((seed * 7) % 3) * 0.004 }), [seed]);
+  const age = useRef(0);
+  const points = useMemo(() => {
+    const x = ((seed * 13) % 5) * 0.006 - 0.012;
+    const z = ((seed * 7) % 3) * 0.004;
+    return { fromX: x, fromY: 0.3, fromZ: z, toX: x * 0.3 + 0.018, toY: 0.036, toZ: 0.045 };
+  }, [seed]);
   const sparkMat = useMemo(
     () => new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false }),
     [],
@@ -375,36 +405,35 @@ function FallingGift({ seed }: { seed: number }) {
   );
   useEffect(() => () => sparkMat.dispose(), [sparkMat]);
 
-  useFrame(({ clock }) => {
+  useFrame((_, delta) => {
     const node = ref.current;
     if (!node) return;
-    if (start.current === null) start.current = clock.elapsedTime;
-    const age = clock.elapsedTime - start.current;
-    const from = { x: startOffset.x, y: 0.3, z: startOffset.z };
-    const to = { x: startOffset.x * 0.3 + 0.018, y: 0.036, z: 0.045 };
-    if (age < LAND_AT) {
-      const k = age / LAND_AT;
+    age.current += Math.min(0.05, delta);
+    const t = age.current;
+    const p = points;
+    if (t < LAND_AT) {
+      const k = t / LAND_AT;
       const e = k * k * (3 - 2 * k);
-      node.position.set(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * (k * k), from.z + (to.z - from.z) * e);
+      node.position.set(p.fromX + (p.toX - p.fromX) * e, p.fromY + (p.toY - p.fromY) * (k * k), p.fromZ + (p.toZ - p.fromZ) * e);
       node.rotation.x += 0.08;
       node.rotation.y += 0.11;
       node.scale.setScalar(1);
     } else {
-      const b = age - LAND_AT;
+      const b = t - LAND_AT;
       const bounce = Math.abs(Math.sin(b * 9)) * Math.max(0, 0.055 - b * 0.11);
-      node.position.set(to.x, to.y + bounce, to.z);
+      node.position.set(p.toX, p.toY + bounce, p.toZ);
       node.scale.setScalar(Math.max(0.001, 1 - Math.max(0, b - 0.35) * 2.4));
       node.rotation.z = Math.sin(b * 8) * 0.3;
     }
     const sparks = sparkRef.current;
     if (sparks) {
-      const b = age - LAND_AT;
+      const b = t - LAND_AT;
       if (b < 0 || b > 0.6) {
         sparks.visible = false;
       } else {
         sparks.visible = true;
         const k = b / 0.6;
-        sparks.position.set(to.x, to.y, to.z);
+        sparks.position.set(p.toX, p.toY, p.toZ);
         sparks.scale.setScalar(0.5 + k * 1.4);
         sparkMat.opacity = 0.95 * (1 - k);
         sparks.children.forEach((child, i) => {
@@ -416,7 +445,7 @@ function FallingGift({ seed }: { seed: number }) {
   });
 
   return (
-    <group ref={ref} position={[startOffset.x, 0.3, startOffset.z]}>
+    <group ref={ref} position={[points.fromX, points.fromY, points.fromZ]}>
       <group scale={1.35}>
         <mesh material={MAT.giftRed}>
           <boxGeometry args={[0.022, 0.02, 0.022]} />

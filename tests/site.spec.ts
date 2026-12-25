@@ -39,7 +39,7 @@ test.describe('SANTA TRACKER live show', () => {
     await page.goto('./');
     await expect(page).toHaveTitle('SANTA TRACKER by BIGSTODG');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Watch Santa cross a living Earth.');
-    await expect(page.getByTestId('hero-headline')).toContainText('Santa is');
+    await expect(page.getByTestId('hero-headline')).toContainText('Christmas morning');
     await expect(page.getByTestId('honest-line')).toContainText('The sleigh is a story.');
     await expect(page.getByTestId('honest-line')).toContainText('Every clock here is the real local time.');
     await expect(page.locator('.topbar')).toContainText('SANTA TRACKER');
@@ -78,7 +78,7 @@ test.describe('SANTA TRACKER live show', () => {
 
     // Gifts stay on the globe: hotspots report presents dropped at the cities.
     const giftsText = await page.locator('.hotspots').textContent();
-    expect(giftsText).toMatch(/\d+ gifts/);
+    expect(giftsText).toMatch(/\d+ gifts?/);
     expect(errors).toEqual([]);
   });
 
@@ -113,13 +113,15 @@ test.describe('SANTA TRACKER live show', () => {
     await page.goto('./');
     await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
 
-    // The show starts running: the button offers Pause.
+    // The show starts running: the button offers Pause. Sound waits for the first tap.
     const play = page.getByTestId('play-toggle');
     await expect(play).toContainText('Pause');
     await expect(play).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('tap-hint')).toContainText('Tap once for bells');
 
-    // Pause freezes the world.
+    // Pause freezes the world. The first tap also wakes the sound and clears the hint.
     await play.click();
+    await expect(page.getByTestId('tap-hint')).toHaveCount(0);
     await expect(play).toContainText('Play');
     await expect(play).toHaveAttribute('aria-pressed', 'false');
     await page.waitForTimeout(500);
@@ -140,12 +142,13 @@ test.describe('SANTA TRACKER live show', () => {
     await expect(snow).toContainText('Snowing hard!');
     await expect(snow).toHaveAttribute('aria-pressed', 'false', { timeout: 8000 });
 
-    // Who is this for? The next drop calls out the name.
-    await page.getByTestId('for-input').fill('Mia');
-    await expect(page.getByTestId('for-hint')).toContainText('For Mia!');
+    // Who is this for? Two word names keep their space, and the next drop calls out the name.
+    await page.getByTestId('for-input').fill('Mary Jane');
+    await expect(page.getByTestId('for-input')).toHaveValue('Mary Jane');
+    await expect(page.getByTestId('for-hint')).toContainText('For Mary Jane!');
     await play.click();
     await expect(play).toContainText('Pause');
-    await expect(page.getByTestId('for-banner')).toHaveText('For Mia!', { timeout: 9000 });
+    await expect(page.getByTestId('for-banner')).toHaveText('For Mary Jane!', { timeout: 9000 });
     await expect(page.getByTestId('for-banner')).toHaveCount(0, { timeout: 5000 });
 
     // The show keeps running after the controls were used.
@@ -337,11 +340,17 @@ test.describe('SANTA TRACKER live show', () => {
     await expect(page.locator('.skip-link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#cities')).toBeInViewport();
+    await expect(page.locator('#cities')).toBeFocused();
 
     await page.getByTestId('city-row-tokyo').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
     await expect(page.getByTestId('city-row-tokyo')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('city-card-dock')).toBeFocused();
+
+    // The card is focused, so one Tab reaches its first button.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.city-card button').first()).toBeFocused();
 
     await page.getByTestId('play-toggle').focus();
     const before = await page.getByTestId('play-toggle').getAttribute('aria-pressed');
@@ -350,6 +359,8 @@ test.describe('SANTA TRACKER live show', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('city-card')).toHaveCount(0);
+    // Closing the card hands focus back to the city button that opened it.
+    await expect(page.getByTestId('city-row-tokyo')).toBeFocused();
     expect(errors).toEqual([]);
   });
 
@@ -363,6 +374,65 @@ test.describe('SANTA TRACKER live show', () => {
     await page.getByTestId('city-row-new-york').click();
     await expect(page.getByTestId('city-card-name')).toHaveText('New York');
     await expectNoOverflow(page);
+  });
+
+  test('phone first screen: big buttons, town and route fit above the fold at 390 and 320 wide', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = collectErrors(page);
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto('./');
+      await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/, { timeout: 25_000 });
+      const inFirstScreen = async (testId: string) => {
+        const box = await page.getByTestId(testId).boundingBox();
+        expect(box, testId).not.toBeNull();
+        if (!box) return null;
+        const where = `${testId} at ${size.width} wide`;
+        expect(box.x, where).toBeGreaterThanOrEqual(-1);
+        expect(box.y, where).toBeGreaterThanOrEqual(-1);
+        expect(box.x + box.width, where).toBeLessThanOrEqual(size.width + 1);
+        expect(box.y + box.height, where).toBeLessThanOrEqual(size.height + 1);
+        return box;
+      };
+      const playBox = await inFirstScreen('play-toggle');
+      const snowBox = await inFirstScreen('make-snow');
+      const dropBox = await inFirstScreen('drop-present');
+      await inFirstScreen('sound-toggle');
+      await inFirstScreen('route-world');
+      const sceneBox = await inFirstScreen('hero-scene');
+      expect(playBox!.height).toBeGreaterThanOrEqual(48);
+      expect(snowBox!.height).toBeGreaterThanOrEqual(48);
+      expect(dropBox!.height).toBeGreaterThanOrEqual(48);
+      expect(sceneBox!.height).toBeGreaterThanOrEqual(180);
+      await expect(page.getByTestId('tap-hint')).toBeVisible();
+      await expectNoOverflow(page);
+      const phoneAxe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      const phoneSummary = phoneAxe.violations
+        .map((v) => `${v.id} (${v.nodes.map((n) => n.target.join(' ')).join(' | ')})`)
+        .join(', ');
+      expect(phoneSummary, `axe at ${size.width} wide with the sound hint`).toBe('');
+
+      // One tap wakes the sound, and the hint goes away for good.
+      await page.getByTestId('play-toggle').click();
+      await expect(page.getByTestId('tap-hint')).toHaveCount(0);
+      await expect(page.getByTestId('sound-toggle')).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForTimeout(300);
+      await expect(page.getByTestId('tap-hint')).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('stays out of search engines: noindex meta and robots.txt', async ({ page }) => {
+    await page.goto('./');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+    const robots = await page.request.get(new URL('robots.txt', page.url()).toString());
+    expect(robots.ok()).toBe(true);
+    expect(await robots.text()).toContain('Disallow: /');
   });
 
   test('axe accessibility scan: 0 violations on the main states', async ({ page }) => {
@@ -411,6 +481,11 @@ test.describe('reduced motion', () => {
     expect(await page.getByTestId('show-state').textContent()).toBe(still);
     expect(await presentCount(page)).toBe(stillCount);
 
+    // Snow stays calm under reduced motion, and the button says so.
+    await page.getByTestId('make-snow').click();
+    await expect(page.getByTestId('make-snow')).toContainText('Snow stays calm');
+    await expect(page.getByTestId('snow-layer')).toHaveCount(0);
+
     await page.getByTestId('play-toggle').click();
     await expect(page.getByTestId('play-toggle')).toContainText('Pause');
     await expect.poll(() => presentCount(page), { timeout: 12_000 }).toBeGreaterThan(stillCount);
@@ -420,6 +495,11 @@ test.describe('reduced motion', () => {
     await page.getByTestId('city-drop').click();
     await expect.poll(() => presentCount(page)).toBeGreaterThan(stillCount + 1);
     await expect(page.getByTestId('show-city')).toHaveText('Tokyo', { timeout: 6000 });
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    const summary = axe.violations.map((v) => `${v.id} (${v.nodes.map((n) => n.target.join(' ')).join(' | ')})`).join(', ');
+    expect(summary, 'axe under reduced motion').toBe('');
     expect(errors).toEqual([]);
   });
 });
@@ -453,6 +533,11 @@ test.describe('no WebGL', () => {
     await page.getByTestId('city-row-tokyo').click();
     await expect(page.getByTestId('city-card-name')).toHaveText('Tokyo');
     await expectNoOverflow(page);
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    const summary = axe.violations.map((v) => `${v.id} (${v.nodes.map((n) => n.target.join(' ')).join(' | ')})`).join(', ');
+    expect(summary, 'axe without WebGL').toBe('');
     expect(errors).toEqual([]);
   });
 });

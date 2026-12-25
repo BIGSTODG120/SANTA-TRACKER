@@ -65,6 +65,11 @@ describe('GeoNames city index', () => {
     expect(seoul).toBeDefined();
     expect(resolveCityKey(seoul!.slug, index)?.id).toBe(seoul!.slug);
     expect(resolveCityKey('atlantis-xx', index)).toBeNull();
+    // A nearby city with a different name keeps its own name.
+    const oakland = index.cities.find((c) => c.name === 'Oakland' && c.cc === 'US');
+    expect(oakland).toBeDefined();
+    expect(matchCurated(oakland!)).toBeNull();
+    expect(entryToCity(oakland!).name).toBe('Oakland');
   });
 
   it('searches by name with prefix first and population as the tie breaker', () => {

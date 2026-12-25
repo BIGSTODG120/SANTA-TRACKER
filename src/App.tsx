@@ -98,6 +98,16 @@ function cleanName(value: unknown): string {
   return out.replace(/\s+/g, ' ').trim().slice(0, 20);
 }
 
+/** While someone types, keep interior spaces so two word names work. */
+function typingName(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code !== 127) out += ch;
+  }
+  return out.slice(0, 20);
+}
+
 function loadForName(): string {
   try {
     return cleanName(window.localStorage.getItem(FOR_KEY) ?? '');
@@ -136,6 +146,7 @@ export default function App() {
   const [resetSignal, setResetSignal] = useState(0);
   const [snowHard, setSnowHard] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  const [audioAwake, setAudioAwake] = useState(false);
 
   // Refs the show tick reads without restarting the interval.
   const showLiveRef = useRef<ShowState>(createShow([]));
@@ -148,6 +159,13 @@ export default function App() {
   const bannerTimer = useRef<number | null>(null);
   const snowTimer = useRef<number | null>(null);
   const lastTickRef = useRef(0);
+  const presentDayRef = useRef(dayKey(new Date()));
+  const dropTimers = useRef<Set<number>>(new Set());
+  const indexRef = useRef<CityIndex | null>(null);
+  const indexPromiseRef = useRef<Promise<CityIndex> | null>(null);
+  const cardDockRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const prevSelectedRef = useRef<string | null>(null);
 
   const use3D = webgl && !reduced;
 
@@ -156,41 +174,75 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    loadCityIndex()
-      .then((loaded) => {
-        if (alive) setIndex(loaded);
-      })
-      .catch(() => {
-        if (alive) setFloatIndexFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
+  // The big city list loads only when someone searches, finds a city or picks Top 40.
+  const loadIndexOnce = useCallback((): Promise<CityIndex> => {
+    if (indexRef.current) return Promise.resolve(indexRef.current);
+    if (!indexPromiseRef.current) {
+      setFloatIndexFailed(false);
+      indexPromiseRef.current = loadCityIndex()
+        .then((loaded) => {
+          indexRef.current = loaded;
+          setIndex(loaded);
+          return loaded;
+        })
+        .catch((error: unknown) => {
+          indexPromiseRef.current = null;
+          setFloatIndexFailed(true);
+          throw error;
+        });
+    }
+    return indexPromiseRef.current;
   }, []);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReduced(query.matches);
+    const onChange = () => {
+      const next = query.matches;
+      setReduced(next);
+      if (next) {
+        setPlaying(false);
+        setSnowHard(false);
+      }
+    };
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  useEffect(
+    () => () => {
+      dropTimers.current.forEach((id) => window.clearTimeout(id));
+      dropTimers.current.clear();
+      if (bannerTimer.current !== null) window.clearTimeout(bannerTimer.current);
+      if (snowTimer.current !== null) window.clearTimeout(snowTimer.current);
+    },
+    [],
+  );
+
   // The first tap or key press lets the browser start audio. Until then everything stays quiet.
+  // The hint hides after the gesture finishes, so the first tap never misses its button.
   useEffect(() => {
-    const wake = () => {
+    const settle = () => {
+      setAudioAwake(true);
+      window.removeEventListener('click', settle);
+      window.removeEventListener('keyup', settle);
+    };
+    const wake = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key === 'Tab') return;
       unlockAudio();
       if (soundOnRef.current) startMusic(true);
       window.removeEventListener('pointerdown', wake);
       window.removeEventListener('keydown', wake);
+      window.addEventListener('click', settle);
+      window.addEventListener('keyup', settle);
     };
     window.addEventListener('pointerdown', wake);
     window.addEventListener('keydown', wake);
     return () => {
       window.removeEventListener('pointerdown', wake);
       window.removeEventListener('keydown', wake);
+      window.removeEventListener('click', settle);
+      window.removeEventListener('keyup', settle);
       stopMusic();
     };
   }, []);
@@ -234,7 +286,14 @@ export default function App() {
   }, [soundOn]);
 
   const applyDrop = useCallback((cityId: string) => {
-    const nextCount = presentRef.current + 1;
+    const today = dayKey(new Date());
+    let base = presentRef.current;
+    if (today !== presentDayRef.current) {
+      // A new local day starts the counter fresh, even if the page stayed open.
+      presentDayRef.current = today;
+      base = 0;
+    }
+    const nextCount = base + 1;
     presentRef.current = nextCount;
     setPresentCount(nextCount);
     savePresentCount(nextCount);
@@ -242,9 +301,11 @@ export default function App() {
     dropKeyRef.current += 1;
     const key = dropKeyRef.current;
     setDrops((prev) => [...prev.slice(-11), { key, cityId }]);
-    window.setTimeout(() => {
+    const dropTimer = window.setTimeout(() => {
+      dropTimers.current.delete(dropTimer);
       setDrops((prev) => prev.filter((drop) => drop.key !== key));
     }, DROP_FX_MS);
+    dropTimers.current.add(dropTimer);
     const name = forNameRef.current.trim();
     if (name) {
       bannerKeyRef.current += 1;
@@ -277,9 +338,16 @@ export default function App() {
       const now = performance.now();
       const dt = now - lastTickRef.current;
       lastTickRef.current = now;
-      const step = stepShow(showLiveRef.current, dt);
-      if (step.events.length > 0 || step.state.elapsed !== showLiveRef.current.elapsed) {
-        showLiveRef.current = step.state;
+      const prev = showLiveRef.current;
+      const step = stepShow(prev, dt);
+      showLiveRef.current = step.state;
+      // Only re-render when something the page shows has changed, not every tick.
+      if (
+        step.state.phase !== prev.phase ||
+        step.state.index !== prev.index ||
+        step.state.dropped !== prev.dropped ||
+        step.state.order.length !== prev.order.length
+      ) {
         setShow(step.state);
       }
       if (step.events.length > 0) applyEvents(step.events);
@@ -350,13 +418,16 @@ export default function App() {
       setSelectedId(null);
       setChase(true);
       setResetSignal((value) => value + 1);
-      const nextCities = id === 'global' ? (index ? globalRoute(index).cities : []) : ROUTES[id].cities;
+      if (id === 'global' && !indexRef.current) {
+        void loadIndexOnce().catch(() => undefined);
+      }
+      const nextCities = id === 'global' ? (indexRef.current ? globalRoute(indexRef.current).cities : []) : ROUTES[id].cities;
       const fresh = createShow(nextCities.map((city) => city.id));
       setShow(fresh);
       showLiveRef.current = fresh;
       playBells('toggle', soundOn);
     },
-    [routeId, index, soundOn],
+    [routeId, loadIndexOnce, soundOn],
   );
 
   const togglePlay = useCallback(() => {
@@ -375,7 +446,7 @@ export default function App() {
   }, []);
 
   const changeForName = useCallback((value: string) => {
-    const clean = cleanName(value);
+    const clean = typingName(value);
     forNameRef.current = clean;
     setForName(clean);
     saveForName(clean);
@@ -404,6 +475,23 @@ export default function App() {
       stopMusic();
     }
   }, []);
+
+  // Move focus to the city card when it opens, and back to the button that opened it on close.
+  useEffect(() => {
+    const previous = prevSelectedRef.current;
+    prevSelectedRef.current = selectedId;
+    if (selectedId) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && !cardDockRef.current?.contains(active)) {
+        returnFocusRef.current = active;
+      }
+      cardDockRef.current?.focus({ preventScroll: true });
+    } else if (previous) {
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (target && document.contains(target)) target.focus({ preventScroll: true });
+    }
+  }, [selectedId]);
 
   const toggleChase = useCallback(() => setChase((value) => !value), []);
   const resetView = useCallback(() => {
@@ -485,7 +573,7 @@ export default function App() {
     return (
       <div className="app">
         <div className="sticky-shell">
-          <TopBar soundOn={soundOn} onToggleSound={toggleSound} />
+          <TopBar soundOn={soundOn} onToggleSound={toggleSound} showTapHint={!audioAwake} />
         </div>
         <main id="main-content" className="section tracker-missing" data-testid="tracker-loading">
           {routeId === 'global' && floatIndexFailed ? (
@@ -533,6 +621,7 @@ export default function App() {
       statusText={activeShow.phase === 'drop' ? 'Dropping presents!' : statusLabel(currentState.status, inSeason)}
       presentCount={presentCount}
       playing={playing}
+      calm={reduced}
       onTogglePlay={togglePlay}
       onMakeSnow={makeSnow}
       snowHard={snowHard}
@@ -548,7 +637,7 @@ export default function App() {
         Skip to the cities
       </a>
       <div className="sticky-shell">
-        <TopBar soundOn={soundOn} onToggleSound={toggleSound} />
+        <TopBar soundOn={soundOn} onToggleSound={toggleSound} showTapHint={!audioAwake} />
       </div>
 
       <main id="main-content">
@@ -587,7 +676,7 @@ export default function App() {
           {deck}
         </HeroStage>
 
-        <section id="cities" className="section" aria-labelledby="cities-title">
+        <section id="cities" className="section" aria-labelledby="cities-title" tabIndex={-1}>
           <Reveal>
             <div className="section-head">
               <span className="stage-no" aria-hidden="true">
@@ -605,7 +694,14 @@ export default function App() {
             </div>
             <div className="tracker-deck">
               <CityList overview={overview} selectedId={selectedId} currentId={currentCityId} onSelect={selectCity} />
-              <CitySearch index={index} onPick={pickCity} extraCount={extras.length} />
+              <CitySearch
+                index={index}
+                onPick={pickCity}
+                onNeedIndex={() => {
+                  void loadIndexOnce().catch(() => undefined);
+                }}
+                extraCount={cities.length - baseCities.length}
+              />
             </div>
           </Reveal>
         </section>
@@ -624,7 +720,14 @@ export default function App() {
       </main>
 
       {selectedState && (
-        <div className="city-card-dock" data-testid="city-card-dock">
+        <div
+          className="city-card-dock"
+          data-testid="city-card-dock"
+          ref={cardDockRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="Chosen city"
+        >
           <CityCard
             state={selectedState}
             overview={overview}

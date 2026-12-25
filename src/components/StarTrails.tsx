@@ -3,7 +3,9 @@
  * Component by @ham7a311 on 21st.dev: https://21st.dev/@ham7a311/components/star-trails
  * License: MIT. Copyright (c) ham7a311.
  * Source: uploaded file STAR TRAILS ALL FILES.txt and Star Trails AGENT PROMPT.txt.
- * The component code below is kept as provided, with no logic changes.
+ * The component code below is kept as provided, with small local performance
+ * changes: fewer stars and a lower pixel ratio on narrow screens, pointer
+ * tracking on the window, and the loop sleeps while the canvas is off screen.
  * Full notice in THIRD_PARTY_NOTICES.md.
  */
 "use client";
@@ -33,8 +35,8 @@ export function StarTrails({ hue = 215, count = 420, className = "" }: Props) {
       tx = 0.5,
       ty = 0.42;
     let stars: Star[] = [];
-    const spawn = () => {
-      stars = Array.from({ length: count }, () => ({
+    const spawn = (length: number) => {
+      stars = Array.from({ length }, () => ({
         r: Math.pow(Math.random(), 0.75),
         a: Math.random() * 6.283,
         s: 0.25 + Math.random() * 1.1,
@@ -60,7 +62,9 @@ export function StarTrails({ hue = 215, count = 420, className = "" }: Props) {
       ang += step;
     };
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const narrow = box.clientWidth < 700;
+      const dpr = Math.min(window.devicePixelRatio || 1, narrow ? 1.25 : 2);
+      const activeCount = narrow ? Math.min(count, 150) : count;
       w = box.clientWidth;
       h = box.clientHeight;
       canvas.width = w * dpr;
@@ -68,37 +72,41 @@ export function StarTrails({ hue = 215, count = 420, className = "" }: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#03050b";
       ctx.fillRect(0, 0, w, h);
-      spawn();
+      spawn(activeCount);
       ang = 0;
       const pre = reduce ? 700 : 160;
       for (let i = 0; i < pre; i++) plot(0.0035);
     };
     const draw = () => {
-      raf = requestAnimationFrame(draw);
+      raf = 0;
       if (!visible) return;
       cx += (tx - cx) * 0.05;
       cy += (ty - cy) * 0.05;
       ctx.fillStyle = "rgba(3,5,11,0.012)";
       ctx.fillRect(0, 0, w, h);
       plot(0.0016);
+      raf = requestAnimationFrame(draw);
     };
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(box);
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    const io = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      if (visible && !reduce && !raf) raf = requestAnimationFrame(draw);
+    });
     io.observe(box);
     const mv = (e: PointerEvent) => {
       const r = box.getBoundingClientRect();
       tx = 0.5 + ((e.clientX - r.left) / r.width - 0.5) * 0.5;
       ty = 0.42 + ((e.clientY - r.top) / r.height - 0.5) * 0.4;
     };
-    box.addEventListener("pointermove", mv);
+    window.addEventListener("pointermove", mv, { passive: true });
     if (!reduce) raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
-      box.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointermove", mv);
     };
   }, [hue, count]);
 

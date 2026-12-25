@@ -205,14 +205,14 @@ export function headlineFor(overview: Overview): string {
   }
   if (overview.hereNow.length > 0) {
     const first = overview.hereNow[0];
-    if (overview.hereNow.length === 1) return `Santa is ${wherePhrase(first.city)} right now.`;
+    if (overview.hereNow.length === 1) return `Christmas morning is already ${wherePhrase(first.city)}.`;
     const others = overview.hereNow.length - 1;
-    return `Santa is ${wherePhrase(first.city)} and ${others} more ${others === 1 ? 'city' : 'cities'} right now.`;
+    return `Christmas morning is already ${wherePhrase(first.city)} and in ${others} more ${others === 1 ? 'city' : 'cities'}.`;
   }
   if (overview.current === null) {
-    return 'Santa delivered to every city on this route.';
+    return 'Christmas morning has reached every city on this route.';
   }
-  return `Santa is flying to ${placeName(overview.current.city)}.`;
+  return `Christmas morning is heading to ${placeName(overview.current.city)}.`;
 }
 
 export type SleighSpotKind = 'selected' | 'here' | 'flying' | 'rest' | 'done';

@@ -135,14 +135,14 @@ export default function CityCard({ state, overview, stop, onDrop, onClose }: Cit
             </div>
             <MapBoundary onRetry={() => setAttempt((n) => n + 1)}>
               <Suspense
-                key={attempt}
+                key={`${city.id}-${attempt}`}
                 fallback={
                   <p className="map-loading" role="status">
                     Loading the map...
                   </p>
                 }
               >
-                <LeafletMap overview={overview} onSelect={ignoreCityPick} focus={{ lat: city.lat, lon: city.lon }} />
+                <LeafletMap key={city.id} overview={overview} onSelect={ignoreCityPick} focus={{ lat: city.lat, lon: city.lon }} />
               </Suspense>
             </MapBoundary>
             <p className="city-map-note">Map tiles need a network. They come from OpenStreetMap and Esri.</p>

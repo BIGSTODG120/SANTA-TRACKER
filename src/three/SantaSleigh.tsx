@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
@@ -141,6 +141,15 @@ function Harness() {
       return new THREE.Line(geo, mat);
     });
   }, []);
+  useEffect(
+    () => () => {
+      lines.forEach((line) => {
+        line.geometry.dispose();
+        (line.material as THREE.Material).dispose();
+      });
+    },
+    [lines],
+  );
   return (
     <>
       {lines.map((line, i) => (
@@ -152,6 +161,7 @@ function Harness() {
 
 function SleighModel() {
   const runners = useMemo(() => [makeRunner(0.17), makeRunner(-0.17)], []);
+  useEffect(() => () => runners.forEach((geo) => geo.dispose()), [runners]);
   return (
     <group>
       {runners.map((geo, i) => (
@@ -308,6 +318,13 @@ function ParticleTrail({ live }: { live: RefObject<SleighLive> }) {
     points.frustumCulled = false;
     return { positions, alphas, sizes, life, geometry, points, cursor: 0, acc: 0 };
   }, []);
+  useEffect(
+    () => () => {
+      data.geometry.dispose();
+      (data.points.material as THREE.Material).dispose();
+    },
+    [data],
+  );
 
   useFrame((_, delta) => {
     const d = data;
@@ -368,6 +385,13 @@ function TrailRibbon({ live }: { live: RefObject<SleighLive> }) {
     const points: Array<{ x: number; y: number; z: number; age: number }> = [];
     return { positions, colors, geometry, line, points };
   }, []);
+  useEffect(
+    () => () => {
+      data.geometry.dispose();
+      (data.line.material as THREE.Material).dispose();
+    },
+    [data],
+  );
 
   useFrame((_, delta) => {
     const d = data;
@@ -531,7 +555,8 @@ export default function SantaSleigh({ target, live, moving }: SantaSleighProps) 
     tmp.fwd.normalize();
     curFwd.copy(tmp.fwd);
 
-    tmp.right.crossVectors(curDir, tmp.fwd).normalize();
+    // Right side of the sleigh: forward cross up, so (forward, up, right) is a right-handed basis.
+    tmp.right.crossVectors(curFwd, curDir).normalize();
     if (movingNow) {
       // Lean into the direction of travel as the heading changes.
       tmp.a.subVectors(curFwd, tmp.prevFwd);
@@ -540,7 +565,7 @@ export default function SantaSleigh({ target, live, moving }: SantaSleighProps) 
     }
     roll.current += (rollTarget - roll.current) * Math.min(1, dt * 3.4);
     tmp.fwd.copy(curFwd);
-    tmp.trueUp.crossVectors(tmp.fwd, tmp.right).normalize();
+    tmp.trueUp.copy(curDir).normalize();
     tmp.basis.makeBasis(tmp.fwd, tmp.trueUp, tmp.right);
     tmp.quat.setFromRotationMatrix(tmp.basis);
     tmp.rollQuat.setFromAxisAngle(X_AXIS, roll.current + Math.sin(clock.elapsedTime * 1.4) * 0.04);

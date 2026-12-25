@@ -176,7 +176,7 @@ export default function HeroStage({
       )}
 
       {forBanner && (
-        <p className="for-banner" role="status" data-testid="for-banner" key={forBanner.key}>
+        <p className="for-banner" aria-hidden="true" data-testid="for-banner" key={forBanner.key}>
           For {forBanner.name}!
         </p>
       )}

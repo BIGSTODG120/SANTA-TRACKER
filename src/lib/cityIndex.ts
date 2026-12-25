@@ -89,10 +89,17 @@ export function loadCityIndex(): Promise<CityIndex> {
 
 const curated: readonly City[] = [...ROUTE, ...US_ROUTE];
 
-/** A curated route city at the same place (within 30 km and same country), if any. */
+/**
+ * A curated route city with the same name at the same place (within 30 km and
+ * the same country). Nearby cities with other names stay their own city, so
+ * Oakland never becomes San Francisco.
+ */
 export function matchCurated(entry: CityIndexEntry): City | null {
+  const entryNames = [normalizeQuery(entry.name), normalizeQuery(entry.ascii)];
   for (const city of curated) {
     if (city.country !== entry.country) continue;
+    const curatedNames = [normalizeQuery(city.name), ...city.aliases.map((alias) => normalizeQuery(alias))];
+    if (!entryNames.some((name) => curatedNames.includes(name))) continue;
     if (haversineKm({ lat: city.lat, lon: city.lon }, { lat: entry.lat, lon: entry.lon }) <= 30) return city;
   }
   return null;

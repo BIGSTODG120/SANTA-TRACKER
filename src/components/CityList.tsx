@@ -34,6 +34,7 @@ export default function CityList({ overview, selectedId, currentId, onSelect }: 
                 className={`city-row city-row--${inSeason ? status : 'rest'}${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}`}
                 onClick={() => onSelect(city.id)}
                 aria-pressed={isSelected}
+                aria-current={isCurrent ? 'true' : undefined}
                 data-testid={`city-row-${city.id}`}
                 data-status={inSeason ? status : 'rest'}
                 data-current={isCurrent ? 'true' : 'false'}
