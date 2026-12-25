@@ -226,6 +226,11 @@ export function placeName(city: City): string {
   return city.id === 'north-pole' ? 'the North Pole' : city.name;
 }
 
+/** "in Tokyo" and "at the North Pole", for sentences like "Santa is in Tokyo". */
+export function wherePhrase(city: City): string {
+  return city.id === 'north-pole' ? 'at the North Pole' : `in ${city.name}`;
+}
+
 /** One plain sentence for the hero, driven only by the data. */
 export function headlineFor(overview: Overview): string {
   if (!overview.season.inSeason) {
@@ -233,9 +238,9 @@ export function headlineFor(overview: Overview): string {
   }
   if (overview.hereNow.length > 0) {
     const first = overview.hereNow[0];
-    if (overview.hereNow.length === 1) return `Santa is in ${placeName(first.city)} right now.`;
+    if (overview.hereNow.length === 1) return `Santa is ${wherePhrase(first.city)} right now.`;
     const others = overview.hereNow.length - 1;
-    return `Santa is in ${placeName(first.city)} and ${others} more ${others === 1 ? 'city' : 'cities'} right now.`;
+    return `Santa is ${wherePhrase(first.city)} and ${others} more ${others === 1 ? 'city' : 'cities'} right now.`;
   }
   if (overview.current === null) {
     return 'Santa delivered to every city on this route.';

@@ -1,6 +1,6 @@
 import type { Overview } from '../lib/tracker';
 import { formatClock, formatPreviewUtc } from '../lib/format';
-import { placeName, seasonEndUtc, seasonStartUtc } from '../lib/tracker';
+import { placeName, seasonEndUtc, seasonStartUtc, wherePhrase } from '../lib/tracker';
 
 interface StatusPanelProps {
   overview: Overview;
@@ -43,7 +43,7 @@ export default function StatusPanel({
           {!inSeason && 'Santa is resting.'}
           {inSeason && hereNow.length > 0 && (
             <>
-              Santa is in <span className="gold">{placeName(hereNow[0].city)}</span>
+              Santa is <span className="gold">{wherePhrase(hereNow[0].city)}</span>
               {hereNow.length > 1 ? ` and ${hereNow.length - 1} more` : ''}.
             </>
           )}

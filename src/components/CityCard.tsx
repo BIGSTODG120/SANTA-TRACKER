@@ -1,5 +1,5 @@
 import type { CityState, Overview } from '../lib/tracker';
-import { statusLabel } from '../lib/tracker';
+import { placeName, statusLabel, wherePhrase } from '../lib/tracker';
 import { formatClock, formatLocalDay } from '../lib/format';
 
 interface CityCardProps {
@@ -51,25 +51,25 @@ export default function CityCard({
 
       {inSeason && status === 'delivered' && (
         <p className="city-card-line">
-          Christmas morning reached {city.name} at 6:00 AM local time. The gifts are under the tree.
+          Christmas morning reached {placeName(city)} at 6:00 AM local time. The gifts are under the tree.
         </p>
       )}
       {inSeason && status === 'here-now' && (
         <p className="city-card-line">
           {morning
-            ? `It is the first hour of Christmas morning in ${city.name}. Santa is still in the neighborhood.`
-            : `It is Christmas Eve night in ${city.name}. Look up, Santa is in the neighborhood.`}
+            ? `It is the first hour of Christmas morning ${wherePhrase(city)}. Santa is still in the neighborhood.`
+            : `It is Christmas Eve night ${wherePhrase(city)}. Look up, Santa is in the neighborhood.`}
         </p>
       )}
       {inSeason && status === 'on-the-way' && (
         <p className="city-card-line">
-          Santa is due in {city.name} at 10:00 PM local time, then the gift cutoff is 6:00 AM on
+          Santa is due {wherePhrase(city)} at 10:00 PM local time, then the gift cutoff is 6:00 AM on
           December 25.
         </p>
       )}
       {!inSeason && (
         <p className="city-card-line">
-          Santa visits {city.name} once Christmas Eve reaches 10:00 PM local time on December 24.
+          Santa visits {placeName(city)} once Christmas Eve reaches 10:00 PM local time on December 24.
         </p>
       )}
       {city.note && <p className="city-card-note">{city.note}</p>}

@@ -183,10 +183,15 @@ describe('overview and sleigh progress', () => {
     expect(overview.hereNow.map((s) => s.city.id)).toContain('new-york');
     expect(overview.delivered.map((s) => s.city.id)).toContain('tokyo');
     expect(overview.onTheWay.map((s) => s.city.id)).toContain('honolulu');
-    expect(headlineFor(overview)).toMatch(/^Santa is in .+ right now\./);
+    // At 03:00 UTC on December 25 the North Pole sits in the here-now window and leads the route.
+    expect(headlineFor(overview)).toBe('Santa is at the North Pole and 7 more cities right now.');
+    // A single here-now city reads as a plain sentence.
+    const single = getOverview(new Date(Date.UTC(2026, 11, 23, 9, 0)), ROUTE);
+    expect(single.season.inSeason).toBe(false);
+    expect(headlineFor(single)).toBe('Santa is resting. Christmas Eve is on its way.');
     // Early on Christmas Eve, before any city reaches 22:00, the sleigh is still flying.
     expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 23, 20, 0)), ROUTE))).toBe('Santa is flying to the North Pole.');
-    // Grammar for a single companion city: 03:00 UTC on December 25 has two cities here now.
+    // Grammar for a single companion city: December 24, 12:00 UTC has Auckland and Sydney here now.
     expect(headlineFor(getOverview(new Date(Date.UTC(2026, 11, 24, 12, 0)), ROUTE))).toBe(
       'Santa is in Auckland and 1 more city right now.',
     );

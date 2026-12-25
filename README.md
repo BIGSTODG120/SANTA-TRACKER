@@ -4,6 +4,9 @@ A small, fast Christmas Eve web app for kids. It answers two questions at a glan
 
 Built by **BIGSTODG** · [github.com/BIGSTODG120](https://github.com/BIGSTODG120) · MIT License
 
+Live site: [bigstodg120.github.io/santa-tracker](https://bigstodg120.github.io/santa-tracker/)
+Source: [github.com/BIGSTODG120/santa-tracker](https://github.com/BIGSTODG120/santa-tracker)
+
 ![Desktop hero](docs/screens/desktop-01-hero.jpg)
 
 ## What it is
@@ -119,8 +122,8 @@ Run on the delivered revision on the owner's Windows machine (Node v26.15.1, npm
 | `npm run typecheck` | Pass, exit 0, no output. |
 | `npm run lint` | Pass, exit 0, no output. |
 | `npm test` | Pass, 1 test file, 29 tests, 29 passed. |
-| `npm run check:copy` | Pass, 21 files, 1200 text segments, 0 issues. |
-| `npm run build` | Pass. `index.html` 1.52 kB (gzip 0.70 kB), CSS 27.49 kB (gzip 6.70 kB), JS 266.21 kB (gzip 83.27 kB), hero image 109.82 kB. Build time 0.76 s. |
+| `npm run check:copy` | Pass, 21 files, 1206 text segments, 0 issues. |
+| `npm run build` | Pass. `index.html` 1.52 kB (gzip 0.70 kB), CSS 27.49 kB (gzip 6.70 kB), JS 266.27 kB (gzip 83.30 kB), hero image 109.82 kB. Build time 0.63 s. |
 | `npm run test:e2e` | Pass, 24 tests, 24 passed (12 per viewport: 1280 by 900 desktop and Pixel 7 mobile). Includes 2 screenshot tests. |
 
 What the unit tests cover: the named constants, route data validity (20 unique cities, coordinates in range, valid IANA time zones, the six original cities, east to west order), every boundary minute of the three rules, half hour and daylight saving time zones (Mumbai, Sydney, Honolulu, New York, London), the season window and countdown across a summer date and a year roll, sleigh progress at the start and end, monotonic progress across the whole season, the next stop rule, city matching, map projection, the route polyline and safe local storage parsing.
@@ -140,7 +143,9 @@ desktop and mobile hero, tracker, route, wish list, how it works, full page and 
 - Real phone hardware was not tested. Phone layout was checked in Chromium with a Pixel 7 viewport and a 320 px viewport.
 - Sleigh bell audio was not judged by ear. The toggle, the Web Audio code and the error free console were checked. Audio still needs a human listen.
 - Performance was not measured with Lighthouse or field data. The build sizes above are the only measured numbers.
-- The live GitHub Pages site was not opened by a browser inside this run. The workflow result is reported in the delivery message.
+- Field performance and Core Web Vitals were not measured on the live site. Local build sizes and a local Chromium run are the only numbers here.
+
+The live GitHub Pages site was opened in Chromium after the deploy: HTTP 200, correct title, hero image 200 with 109,824 bytes, preview time machine, city card, gift button, 0 px horizontal overflow at 1280 px and 390 px, 0 console errors and 0 failed requests. Screenshots of the live site are in `docs/screens/live-desktop-hero.jpg` and `docs/screens/live-desktop-tracker.jpg`.
 
 ## Project structure
 
@@ -212,7 +217,7 @@ Owner and author: **BIGSTODG** · [github.com/BIGSTODG120](https://github.com/BI
 - Hero painting: generated artwork made for this project. Scenery only.
 - React 19 and React DOM, MIT License.
 - Vite, MIT License. TypeScript, Apache License 2.0.
-- Vitest, MIT License. Playwright, Apache License 2.0. axe-core, Mozilla Public License 2.0. ESLint, MIT License.
+- Vitest, MIT License. Playwright, Apache License 2.0. axe-core, Mozilla Public License 2.0. ESLint, MIT License. @types/node, MIT License.
 - No 21st.dev component or other UI kit is used.
 
 This project is open source under the MIT License. Copyright 2026 BIGSTODG. See [LICENSE](LICENSE).
