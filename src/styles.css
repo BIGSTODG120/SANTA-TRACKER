@@ -3063,6 +3063,8 @@ a {
     order: 7;
     grid-column: 1 / -1;
     position: relative;
+    bottom: auto;
+    right: auto;
     z-index: 6;
     justify-content: center;
     margin: 8px 0 0;

@@ -430,6 +430,15 @@ test.describe('SANTA TRACKER live show', () => {
       await expect(page.getByTestId('tap-hint')).toBeVisible();
       await expect(page.locator('.hero-stage')).toHaveClass(/is-ready/);
       await expectNoOverflow(page);
+      // The status pill sits above the scene buttons, never on top of them.
+      const captionBox = await page.getByTestId('santa-position').boundingBox();
+      const sceneButtonsBox = await page.getByTestId('scene-controls').boundingBox();
+      expect(captionBox, `status pill at ${size.width} wide`).not.toBeNull();
+      expect(sceneButtonsBox, `scene buttons at ${size.width} wide`).not.toBeNull();
+      expect(
+        captionBox!.y + captionBox!.height,
+        `status pill clears the scene buttons at ${size.width} wide`,
+      ).toBeLessThanOrEqual(sceneButtonsBox!.y + 0.5);
       const phoneAxe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
         .analyze();
