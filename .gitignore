@@ -6,7 +6,7 @@ dist
 *.tsbuildinfo
 playwright-report
 test-results
-data
+/data
 *.log
 .cloud-attachments
 .freebuff
